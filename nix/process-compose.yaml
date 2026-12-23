@@ -1,0 +1,111 @@
+# The services of compose.yaml run with Nix: `bin/nix-dev up` (docs/nix.md).
+# Each command is a case of bin/nix-dev; this file orders them.
+version: "0.5"
+
+x-ready: &ready
+  initial_delay_seconds: 1
+  period_seconds: 2
+  timeout_seconds: 2
+  failure_threshold: 300
+
+processes:
+  postgresql:
+    command: bin/nix-dev postgresql
+    readiness_probe:
+      <<: *ready
+      exec:
+        command: pg_isready -h 127.0.0.1 -p 6434
+
+  postgresql-db:
+    command: bin/nix-dev postgresql-db
+    depends_on:
+      postgresql:
+        condition: process_healthy
+
+  redis:
+    command: bin/nix-dev redis
+    readiness_probe:
+      <<: *ready
+      exec:
+        command: redis-cli -p 6379 ping
+
+  rustfs:
+    command: bin/nix-dev rustfs
+    readiness_probe:
+      <<: *ready
+      http_get:
+        host: 127.0.0.1
+        port: 9000
+        path: /health
+
+  buckets:
+    command: bin/nix-dev buckets
+    depends_on:
+      rustfs:
+        condition: process_healthy
+
+  keycloak:
+    command: bin/nix-dev keycloak
+    readiness_probe:
+      <<: *ready
+      http_get:
+        host: 127.0.0.1
+        port: 9100
+        path: /health/ready
+
+  mailpit:
+    command: bin/nix-dev mailpit
+
+  mails:
+    command: bin/nix-dev mails
+
+  backend-setup:
+    command: bin/nix-dev backend-setup
+    depends_on:
+      postgresql-db:
+        condition: process_completed_successfully
+      mails:
+        condition: process_completed_successfully
+
+  backend:
+    command: bin/nix-dev backend
+    depends_on:
+      backend-setup:
+        condition: process_completed_successfully
+      redis:
+        condition: process_healthy
+      buckets:
+        condition: process_completed_successfully
+      mailpit:
+        condition: process_started
+    readiness_probe:
+      <<: *ready
+      http_get:
+        host: 127.0.0.1
+        port: 8071
+        path: /__lbheartbeat__
+
+  celery:
+    command: bin/nix-dev celery
+    depends_on:
+      backend-setup:
+        condition: process_completed_successfully
+      redis:
+        condition: process_healthy
+
+  nginx:
+    command: bin/nix-dev nginx
+    depends_on:
+      keycloak:
+        condition: process_healthy
+      backend:
+        condition: process_started
+
+  frontend:
+    command: bin/nix-dev frontend
+    readiness_probe:
+      <<: *ready
+      http_get:
+        host: 127.0.0.1
+        port: 3000
+        path: /

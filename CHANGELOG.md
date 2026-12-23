@@ -34,6 +34,7 @@ and this project adheres to
 - ✨(frontend) offer a new version when an upload has the same file name
 - ✨(backend) show file versions and their scan results in the admin
 - ✨(backend) group blobs and their sources under Storage in the admin
+- 🔧(nix) run the development stack with Nix, without Docker
 
 ### Changed
 

@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Drive's development stack with Nix, without Docker (docs/nix.md).
+# Run inside `nix develop`:
+#
+#   bin/nix-dev up               start every service (process-compose UI)
+#   bin/nix-dev up -t=false      the same without the UI, logs on stdout
+#   bin/nix-dev manage <args>    python manage.py <args>, with the env files
+#   bin/nix-dev env <command>    any command with the env files
+#
+# The services are the ones of compose.yaml, on the same ports; their data is
+# in data/nix/. The env files are those of compose.yaml with
+# ENV_OVERRIDE=nix: env.d/development/{common,postgresql}.nix replace the
+# container host names by localhost, and an optional, ignored
+# env.d/development/common.nix.local holds personal settings.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DATA="$ROOT/data/nix"
+ENV_DIR="$ROOT/env.d/development"
+export DRIVE_ROOT="$ROOT"
+
+die() { echo "nix-dev: $*" >&2; exit 1; }
+
+[ -n "${DRIVE_NIX_KEYCLOAK:-}" ] || die "run it inside \`nix develop\`"
+
+# Exports the env files the way compose reads them: KEY=value per line,
+# quotes removed, ` # comment` after an unquoted value dropped.
+load_env() {
+  local files=("$ENV_DIR/common" "$ENV_DIR/common.nix" "$ENV_DIR/postgresql" "$ENV_DIR/postgresql.nix")
+  [ -f "$ENV_DIR/common.nix.local" ] && files+=("$ENV_DIR/common.nix.local")
+  eval "$(python3 - "${files[@]}" <<'PY'
+import re, shlex, sys
+for path in sys.argv[1:]:
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if value[:1] in ("'", '"') and value.find(value[0], 1) > 0:
+            value = value[1 : value.find(value[0], 1)]
+        else:
+            value = re.split(r"\s+#", value, maxsplit=1)[0].rstrip()
+        print(f"export {key}={shlex.quote(value)}")
+PY
+)"
+}
+
+backend() { cd "$ROOT/src/backend" && exec .venv/bin/"$@"; }
+
+case "${1:-}" in
+  up)
+    shift
+    mkdir -p "$DATA"
+    cd "$ROOT"
+    # Its control API defaults to 8080, Keycloak's port.
+    exec process-compose up --port 8090 -f "$ROOT/nix/process-compose.yaml" "$@"
+    ;;
+  manage)
+    shift
+    load_env
+    backend python manage.py "$@"
+    ;;
+  env)
+    shift
+    load_env
+    exec "$@"
+    ;;
+
+  # The services, started by nix/process-compose.yaml.
+  postgresql)
+    load_env
+    dir="$DATA/postgresql"
+    if [ ! -f "$dir/PG_VERSION" ]; then
+      pwfile="$(mktemp)"
+      printf '%s' "$DB_PASSWORD" > "$pwfile"
+      initdb -D "$dir" -U "$DB_USER" --pwfile="$pwfile" -A scram-sha-256 >/dev/null
+      rm -f "$pwfile"
+    fi
+    mkdir -p "$DATA/run"
+    exec postgres -D "$dir" -h 127.0.0.1 -p "$DB_PORT" -k "$DATA/run"
+    ;;
+  postgresql-db)
+    load_env
+    export PGPASSWORD="$DB_PASSWORD"
+    psql -h 127.0.0.1 -p "$DB_PORT" -U "$DB_USER" -d postgres -tAc \
+      "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1 ||
+      createdb -h 127.0.0.1 -p "$DB_PORT" -U "$DB_USER" "$DB_NAME"
+    ;;
+  redis)
+    mkdir -p "$DATA/redis"
+    exec redis-server --port 6379 --bind 127.0.0.1 --dir "$DATA/redis" --save ""
+    ;;
+  rustfs)
+    mkdir -p "$DATA/media"
+    export RUSTFS_ACCESS_KEY=drive RUSTFS_SECRET_KEY=password
+    export RUSTFS_CORS_ALLOWED_ORIGINS=http://localhost:3000
+    export RUSTFS_SCANNER_ENABLED=false RUSTFS_HEAL_AUTO_HEAL_ENABLE=false
+    # The region Drive and the bucket creation use (AWS_S3_REGION_NAME).
+    exec rustfs server --address 127.0.0.1:9000 --region eu-east-1 --console-enable \
+      --console-address 127.0.0.1:9001 "$DATA/media"
+    ;;
+  buckets)
+    export AWS_ACCESS_KEY_ID=drive AWS_SECRET_ACCESS_KEY=password
+    export AWS_DEFAULT_REGION=eu-east-1 AWS_ENDPOINT_URL=http://localhost:9000
+    aws s3api head-bucket --bucket drive-media-storage 2>/dev/null ||
+      aws s3 mb s3://drive-media-storage
+    aws s3api put-bucket-versioning --bucket drive-media-storage \
+      --versioning-configuration Status=Enabled
+    ;;
+  keycloak)
+    # Keycloak writes next to its own files: run a copy of it.
+    home="$DATA/keycloak"
+    if [ "$(cat "$home/.from" 2>/dev/null)" != "$DRIVE_NIX_KEYCLOAK" ]; then
+      rm -rf "$home"
+      cp -rL --no-preserve=mode "$DRIVE_NIX_KEYCLOAK" "$home"
+      chmod +x "$home"/bin/*.sh "$home"/bin/.*-wrapped
+      echo "$DRIVE_NIX_KEYCLOAK" > "$home/.from"
+    fi
+    mkdir -p "$home/data/import"
+    cp "$ROOT/docker/auth/realm.json" "$home/data/import/realm.json"
+    # bin/kc.sh is a wrapper running the script of the read-only original,
+    # which finds its home from its own path: run the copy's script, with
+    # the Java the wrapper sets.
+    JAVA_HOME="$(grep -aom1 'JAVA_HOME=/nix/store/[[:alnum:]._+-]*' "$home/bin/kc.sh" | cut -d= -f2)"
+    export JAVA_HOME KC_HOME_DIR="$home" KC_CONF_DIR="$home/conf"
+    export KC_BOOTSTRAP_ADMIN_USERNAME=admin KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+    # A service account for scripts (kcadm.sh --client admin-dev --secret admin).
+    export KC_BOOTSTRAP_ADMIN_CLIENT_ID=admin-dev KC_BOOTSTRAP_ADMIN_CLIENT_SECRET=admin
+    exec "$home/bin/.kc.sh-wrapped" start-dev --features=preview --import-realm \
+      --http-host=127.0.0.1 --http-port=8080 --http-management-port=9100 \
+      --proxy-headers=xforwarded --hostname=http://localhost:8083 \
+      --hostname-strict=false --health-enabled=true
+    ;;
+  nginx)
+    # The compose configuration, with the services on localhost. The Host
+    # sent to storage stays the one the backend signs for (AWS_S3_ENDPOINT_URL).
+    dir="$DATA/nginx"
+    mkdir -p "$dir/conf.d" "$dir/logs" "$dir/tmp"
+    sed -e 's|app-dev:8000|127.0.0.1:8071|g' -e 's|Host rustfs:9000|Host localhost:9000|g' \
+      -e 's|rustfs:9000|127.0.0.1:9000|g' \
+      -e 's|keycloak:8080|127.0.0.1:8080|g' \
+      "$ROOT/docker/files/development/etc/nginx/conf.d/default.conf" > "$dir/conf.d/default.conf"
+    cat > "$dir/nginx.conf" <<EOF
+daemon off;
+pid $dir/nginx.pid;
+error_log /dev/stderr info;
+events {}
+http {
+  include $DRIVE_NIX_NGINX_MIME_TYPES;
+  access_log /dev/stdout;
+  client_body_temp_path $dir/tmp/body;
+  proxy_temp_path $dir/tmp/proxy;
+  fastcgi_temp_path $dir/tmp/fastcgi;
+  uwsgi_temp_path $dir/tmp/uwsgi;
+  scgi_temp_path $dir/tmp/scgi;
+  include $dir/conf.d/*.conf;
+}
+EOF
+    exec nginx -p "$dir" -c "$dir/nginx.conf"
+    ;;
+  mailpit)
+    exec mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:1081 \
+      --database "$DATA/mailpit.db"
+    ;;
+  mails)
+    cd "$ROOT/src/mail"
+    yarn install --frozen-lockfile
+    yarn build
+    ;;
+  backend-setup)
+    load_env
+    cd "$ROOT/src/backend"
+    uv sync --all-extras --locked
+    .venv/bin/python manage.py compilemessages --ignore=".venv/**/*" >/dev/null
+    .venv/bin/python manage.py migrate --noinput
+    .venv/bin/python manage.py createsuperuser --email admin@example.com \
+      --password admin 2>/dev/null || true
+    ;;
+  backend)
+    load_env
+    backend uvicorn drive.asgi:application --host 127.0.0.1 --port 8071 --lifespan off \
+      --no-access-log --reload
+    ;;
+  celery)
+    load_env
+    backend celery -A drive.celery_app worker -l INFO
+    ;;
+  frontend)
+    cd "$ROOT/src/frontend"
+    yarn install --frozen-lockfile
+    yarn build-theme
+    exec yarn dev
+    ;;
+  *)
+    sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 1
+    ;;
+esac
