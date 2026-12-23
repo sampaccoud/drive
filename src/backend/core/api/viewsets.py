@@ -71,6 +71,7 @@ from core.services.uploads import reserve_upload
 from core.storage.cache import invalidate_storage_used_cache
 from core.tasks.item import duplicate_file, process_item_purge, rename_file
 from core.utils.analytics import posthog_capture
+from core.utils.item_title import title_taken
 from core.utils.streaming import iter_in_threads
 from wopi.conversion import exceptions as conversion_exceptions
 from wopi.conversion.services import prepare_conversion
@@ -355,6 +356,14 @@ class ItemMetadata(drf.metadata.SimpleMetadata):
                 ]
             }
         return simple_metadata
+
+
+class TitleConflict(drf.exceptions.APIException):
+    """Report a sibling with the same title when the client asked not to rename."""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = _("An item with this title already exists here.")
+    default_code = "title_conflict"
 
 
 # pylint: disable=too-many-public-methods
@@ -829,10 +838,48 @@ class ItemViewSet(
             item=instance,
         )
 
+    def _on_conflict(self):
+        """
+        Read what to do with a title a sibling already has: "rename" (the default) adds a
+        numeric suffix where Drive does so, "fail" refuses with a 409 title_conflict.
+        """
+        value = self.request.query_params.get("on_conflict", "rename")
+        if value not in ("rename", "fail"):
+            raise drf.exceptions.ValidationError(
+                {"on_conflict": _('Expected "rename" or "fail".')},
+                code="item_on_conflict_invalid",
+            )
+        return value
+
+    def _refuse_title_taken(self, siblings, title):
+        """Raise a title conflict when asked to and a sibling already has the title."""
+        if self._on_conflict() == "fail" and title_taken(siblings, title):
+            raise TitleConflict()
+
+    def _check_move_target(self, item, target_item, user):
+        """Refuse a target the user may not add children to, or where the title is taken."""
+        if target_item is None:
+            return
+        if not target_item.get_abilities(user).get("children_create"):
+            posthog_capture("item_move_missing_permission", user, {}, item=item)
+            raise drf.exceptions.ValidationError(
+                {
+                    "target_item_id": (
+                        "You do not have permission to move items as a child to this target item."
+                    )
+                },
+                code="item_move_missing_permission",
+            )
+        # A move keeps the title: "rename" leaves a homonym as Drive always did.
+        self._refuse_title_taken(target_item.children().exclude(pk=item.pk), item.title)
+
     def perform_update(self, serializer):
         """Override to check if a file is renamed in order to rename file on storage."""
         instance = serializer.instance
         old_title = instance.title
+        title = serializer.validated_data.get("title")
+        if title and title != old_title and instance.depth > 1:
+            self._refuse_title_taken(instance.siblings().exclude(pk=instance.pk), title)
         serializer.save()
         if instance.type == models.ItemTypeChoices.FILE:
             title = serializer.validated_data.get("title")
@@ -1355,15 +1402,7 @@ class ItemViewSet(
                     code="item_move_target_does_not_exist",
                 ) from excpt
 
-        message = None
-        if target_item and not target_item.get_abilities(user).get("children_create"):
-            message = "You do not have permission to move items as a child to this target item."
-
-        if message:
-            posthog_capture("item_move_missing_permission", user, {}, item=item)
-            raise drf.exceptions.ValidationError(
-                {"target_item_id": message}, code="item_move_missing_permission"
-            )
+        self._check_move_target(item, target_item, user)
 
         if item.type == models.ItemTypeChoices.RESTRICTION and not target_item:
             # Lifting the restriction is the whole move, no entry is left to update
@@ -1472,6 +1511,7 @@ class ItemViewSet(
                 data=request.data, context=self.get_serializer_context()
             )
             serializer.is_valid(raise_exception=True)
+            self._refuse_title_taken(item.children(), serializer.validated_data["title"])
 
             self._create_item(serializer, parent=item)
 

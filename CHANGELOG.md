@@ -35,6 +35,7 @@ and this project adheres to
 - ✨(backend) show file versions and their scan results in the admin
 - ✨(backend) group blobs and their sources under Storage in the admin
 - 🔧(nix) run the development stack with Nix, without Docker
+- ✨(backend) let clients refuse a title a sibling has with on_conflict=fail
 
 ### Changed
 

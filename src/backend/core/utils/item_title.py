@@ -46,3 +46,8 @@ def manage_unique_title(queryset, title):
     base_title, ext = splitext(title)
     next_number = _get_next_available_number(queryset, base_title, ext)
     return f"{base_title}_{next_number}{ext}"
+
+
+def title_taken(queryset, title):
+    """Return whether a live item of the queryset already has the title."""
+    return queryset.filter_non_deleted(title=title).exists()
