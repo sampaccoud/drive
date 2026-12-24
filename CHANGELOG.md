@@ -40,6 +40,7 @@ and this project adheres to
 - ✨(backend) give the content hash, version, parent and lock of items in the items API
 - ✨(backend) upload large files and versions in 16 MiB parts, checked by S3 part by part
 - ✨(backend) let media-auth accept the token of an external API client allowed media_auth
+- ✨(backend) add the sync API for desktop clients: sync/changes since a cursor and sync/tree of a root
 
 ### Changed
 

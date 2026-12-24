@@ -53,10 +53,11 @@ EXTERNAL_API = {
 
 **Endpoints:**
 
-- `items`: Controls `/external_api/v1.0/items/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`, `children`, `upload_ended`, `upload_challenge`, `move`, `restore`, `trashbin`, `hard_delete`, `tree`, `breadcrumb`, `link_configuration`, `favorite`, `media_auth`, `wopi`, `convert`, `favorite_list`, `recents`, `deletion_info`, `search`, `batch_share`, `unlock`, `restrict`, `leave`, `download`, `export`, `duplicate`
+- `items`: Controls `/external_api/v1.0/items/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`, `children`, `upload_ended`, `upload_challenge`, `upload_parts`, `move`, `restore`, `trashbin`, `hard_delete`, `tree`, `breadcrumb`, `link_configuration`, `favorite`, `media_auth`, `wopi`, `convert`, `favorite_list`, `recents`, `deletion_info`, `search`, `batch_share`, `unlock`, `restrict`, `leave`, `download`, `export`, `duplicate`
 - `item_access`: Controls `/external_api/v1.0/items/{id}/accesses/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`
 - `item_invitation`: Controls `/external_api/v1.0/items/{id}/invitations/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`
 - [`item_version`](#file-versions) controls `/external_api/v1.0/items/{id}/versions/`.
+- [`sync`](#sync-api) controls `/external_api/v1.0/sync/changes/` and `/external_api/v1.0/sync/tree/{root_id}/`. Available actions: `changes`, `tree`
 
 Each endpoint has `enabled` (boolean) and `actions` (list of allowed actions). Only actions explicitly listed are accessible.
 
@@ -82,6 +83,7 @@ A sharing link alone grants no access to versions.
 | `create` | `POST` on the collection to reserve space | Editor |
 | `upload_ended` | `POST upload-ended/` to confirm the upload | Editor |
 | `cancel_upload` | `POST cancel-upload/` to release a pending reservation | Account that reserved the upload, with its upload token |
+| `upload_parts` | `POST upload-parts/` to sign parts of a multipart upload, `GET` to list the parts received | Editor |
 | `analyse` | `POST {version_id}/analyse/` to request a scan | Reader |
 | `restore` | `POST {version_id}/restore/` to restore content | Editor |
 | `destroy` | `DELETE {version_id}/` to delete a past version | Administrator or owner |
@@ -95,6 +97,25 @@ The `items` actions for upload and trash restoration are independent of these ve
 The `url` of a version points to the Drive media proxy.
 To read a previous version, the proxy requires a Drive session with access to the history.
 The bearer token alone does not authorize that download.
+
+## Multipart uploads
+
+A file or version larger than 16 MiB can be uploaded in parts of 16 MiB: give `part_size` (16777216) when creating the file or reserving the version, with the content hash as `upload_hash`: the SHA-256 of the SHA-256 digests of the 16 MiB blocks. The answer gives an `upload` (number of parts, expiry) instead of a `policy`. Then:
+
+1. `POST upload-parts/` with the number, size and base64 SHA-256 of up to 64 parts: each URL signs them, so the storage refuses another part. Send each part to its URL with the headers given, without the bearer token.
+2. After a cut, `GET upload-parts/` lists the parts the storage holds: send the others only.
+3. `POST upload-ended/` with every part, its ETag and its SHA-256. Drive completes the upload and compares the content hash computed by the storage with the announced one, without reading the content.
+
+Enable `upload_parts` in `items` for new files, and in `item_version` for versions.
+
+## Sync API
+
+The `sync` resource is disabled by default. It serves a sync client, such as the desktop application:
+
+- `GET /external_api/v1.0/sync/changes/?cursor=…&limit=…` gives the changes of the user's scope since the cursor: the current state of each changed item, or the reason it left (`trashed`, `purged`, `moved_out`, `access_lost`, `blocked`), and the user's roots. Without a cursor, it gives the roots and a cursor to start from. A cursor older than `SYNC_CHANGELOG_RETENTION_DAYS` gets `410 cursor_expired`.
+- `GET /external_api/v1.0/sync/tree/{root_id}/?cursor=…&limit=…` lists every item under a root, flat, ordered by path, by pages of up to 1000 items. Its first page gives the cursor to follow the changes from.
+
+Schedule `purge_sync_change_log` (`SYNC_CHANGELOG_PURGE_SCHEDULE`, or a cron job) to delete the old entries of the change log.
 
 ## Skip a file transfer with a proof of possession
 

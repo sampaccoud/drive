@@ -1,9 +1,18 @@
 """Resource Server Viewsets for the Drive app."""
 
+import base64
+import binascii
+
 from django.conf import settings
+from django.db import models as db
+from django.db.models.expressions import RawSQL
 
 from lasuite.oidc_resource_server.authentication import ResourceServerAuthentication
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.response import Response
 
+from core import models
+from core.api import serializers, utils
 from core.api.permissions import (
     InvitationPermission,
     IsSelf,
@@ -20,6 +29,11 @@ from core.api.viewsets import (
     UserViewSet,
 )
 from core.external_api.permissions import ResourceServerClientPermission
+from core.services import sync
+
+# A page of the sync API: its size by default, and at most.
+SYNC_PAGE_SIZE = 500
+SYNC_PAGE_SIZE_MAX = 1000
 
 # pylint: disable=too-many-ancestors
 
@@ -149,3 +163,184 @@ class ResourceServerItemVersionViewSet(ResourceServerRestrictionMixin, ItemVersi
     def _can_cancel_upload(self, request):
         """Keep a denied client from cancelling the user's reservation."""
         return ResourceServerClientPermission().has_permission(request, self)
+
+
+class ResourceServerSyncViewSet(ResourceServerItemViewSet):
+    """
+    The sync API of the desktop client: the changes of its scope since a cursor, and the flat
+    subtree of a root. Its scope is the items of the item list (explicit accesses, links
+    opened), the highest of them being its roots, and everything under them.
+    """
+
+    @property
+    def resource_server_actions(self):
+        """Build resource_server_actions from settings."""
+        return self._get_resource_server_actions("sync")
+
+    def _limit(self):
+        """Return the page size the client asks for, within bounds."""
+        try:
+            limit = int(self.request.query_params.get("limit", SYNC_PAGE_SIZE))
+        except ValueError as error:
+            raise ValidationError({"limit": "A number is required."}, code="invalid") from error
+        return min(max(limit, 1), SYNC_PAGE_SIZE_MAX)
+
+    def _annotated(self, queryset):
+        """Annotate items as the item list does, for their roles and abilities."""
+        user = self.request.user
+        return (
+            queryset.select_related("creator", "blob")
+            .with_restriction_target(user)
+            .annotate_has_restriction()
+            .annotate_is_favorite(user)
+            .annotate_user_roles(user)
+            .annotate_with_numchild()
+            .annotate_user_has_link_trace(user)
+            .annotate_user_has_direct_access(user)
+        )
+
+    def _serialize(self, items):
+        """Write items as the item list does, abilities included, in few queries."""
+        return serializers.ListItemSerializer(
+            items,
+            many=True,
+            context={
+                **self.get_serializer_context(),
+                "paths_links_mapping": models.Item.compute_items_ancestors_links_paths_mapping(
+                    items
+                ),
+            },
+        ).data
+
+    def _roots(self):
+        """Return the roots of the user, as the client lists them, and their paths."""
+        user = self.request.user
+        paths = list(self.get_queryset().order_by("path").values_list("path", flat=True))
+        root_paths = [str(path) for path in utils.filter_root_paths(paths, skip_sorting=True)]
+        roots = list(
+            models.Item.objects.filter(path__in=root_paths)
+            .annotate_user_roles(user)
+            .order_by("path")
+        )
+        accesses = {}
+        for item_id, user_id in models.ItemAccess.objects.filter(
+            db.Q(user=user) | db.Q(team__in=user.teams), item__in=roots
+        ).values_list("item_id", "user_id"):
+            # A direct access wins over a team access.
+            accesses[item_id] = "direct" if user_id else accesses.get(item_id, "team")
+        result = []
+        for root in roots:
+            role = root.get_role(user)
+            access = "owner" if role == models.RoleChoices.OWNER else accesses.get(root.pk, "link")
+            result.append(
+                {
+                    "id": str(root.pk),
+                    "title": root.title,
+                    "type": root.type,
+                    "user_role": role or models.RoleChoices.READER,
+                    "owned": role == models.RoleChoices.OWNER,
+                    "access": access,
+                }
+            )
+        return result, root_paths
+
+    def _ordered_changes(self, visible, changes):
+        """Write the upserts and the other changes of a page, a parent before its children."""
+        items = list(self._annotated(models.Item.objects.filter(pk__in=[i.pk for i in visible])))
+        data = {entry["id"]: entry for entry in self._serialize(items)}
+        ordered = [
+            (len(str(item.path).split(".")), 0, {"op": "upsert", "item": data[str(item.pk)]})
+            for item in items
+        ]
+        for depth, change in changes:
+            if change.get("action") == "role":
+                change["user_role"] = data[change["id"]]["user_role"]
+            ordered.append((depth, 1, change))
+        ordered.sort(key=lambda entry: (entry[0], entry[1]))
+        return [change for _, _, change in ordered]
+
+    def changes(self, request, *args, **kwargs):
+        """The changes of the user's scope since the cursor, current states, parents first."""
+        user = request.user
+        roots, root_paths = self._roots()
+        raw_cursor = request.query_params.get("cursor")
+        if not raw_cursor:
+            start, _ = sync.horizon()
+            return Response(
+                {
+                    "cursor": sync.Cursor(start).encode(),
+                    "has_more": False,
+                    "reset": True,
+                    "roots": roots,
+                    "changes": [],
+                }
+            )
+
+        cursor = sync.Cursor.decode(raw_cursor)
+        sync.check_cursor(cursor)
+        if cursor.end is None:
+            cursor = sync.Cursor(cursor.start, max(sync.horizon()[0], cursor.start))
+        limit = self._limit()
+        rows = sync.candidates(user, root_paths, cursor, limit)
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        visible, changes = sync.classify(user, root_paths, [row[0] for row in rows], cursor)
+
+        ordered = self._ordered_changes(visible, changes)
+
+        if has_more:
+            last_id, last_xid = rows[-1]
+            next_cursor = sync.Cursor(cursor.start, cursor.end, (last_xid, str(last_id)))
+        else:
+            next_cursor = sync.Cursor(cursor.end)
+        return Response(
+            {
+                "cursor": next_cursor.encode(),
+                "has_more": has_more,
+                "reset": False,
+                "roots": roots,
+                "changes": ordered,
+            }
+        )
+
+    def tree(self, request, *args, root_id=None, **kwargs):
+        """Every item under a root, flat, ordered by path, the root first."""
+        root = self.get_queryset_for_descendants().filter(pk=root_id).first()
+        if root is None:
+            raise NotFound()
+        limit = self._limit()
+        raw_cursor = request.query_params.get("cursor")
+        # Taken before the listing: a change made during it comes out in sync/changes.
+        changes_cursor = None if raw_cursor else sync.Cursor(sync.horizon()[0]).encode()
+
+        queryset = models.Item.objects.filter(
+            path__descendants=root.path, ancestors_deleted_at__isnull=True
+        )
+        queryset = self._exclude_pending_items(
+            self._filter_suspicious_items(queryset, request.user)
+        )
+        if raw_cursor:
+            try:
+                after = base64.urlsafe_b64decode(raw_cursor + "=" * (-len(raw_cursor) % 4))
+                after = after.decode()
+            except (binascii.Error, UnicodeDecodeError) as error:
+                raise ValidationError(
+                    {"cursor": "Invalid cursor."}, code="cursor_invalid"
+                ) from error
+            queryset = queryset.filter(
+                RawSQL('"drive_item"."path" > %s::ltree', (after,), output_field=db.BooleanField())
+            )
+        items = list(self._annotated(queryset).order_by("path")[: limit + 1])
+        has_more = len(items) > limit
+        items = items[:limit]
+        body = {
+            "items": self._serialize(items),
+            "next": (
+                base64.urlsafe_b64encode(str(items[-1].path).encode()).decode().rstrip("=")
+                if has_more
+                else None
+            ),
+        }
+        if changes_cursor is not None:
+            body["changes_cursor"] = changes_cursor
+        return Response(body)

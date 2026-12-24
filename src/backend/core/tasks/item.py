@@ -17,7 +17,7 @@ import botocore
 from lasuite.malware_detection.models import MalwareDetection
 
 from core.api.utils import sanitize_filename
-from core.models import BlobSource, Item, ItemTypeChoices, ItemUploadStateChoices
+from core.models import BlobSource, Item, ItemChangeLog, ItemTypeChoices, ItemUploadStateChoices
 from core.services import blob_migration, blob_sources, blobs, item_storage, multipart
 
 from drive.celery_app import app
@@ -80,6 +80,8 @@ def process_item_purge(item_id):
         logger.info("Item %s is not eligible for purge: %s", item_id, reason)
         return
 
+    # The sync clients that saw the item learn that it is gone for good.
+    ItemChangeLog.record(root, ItemChangeLog.Kind.PURGED)
     # Get descendants, leaf first. Don't burst memory
     for item in Item.objects.filter(path__descendants=root.path).order_by("-path").iterator():
         _purge_item(item)

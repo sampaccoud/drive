@@ -1607,6 +1607,15 @@ class Base(Configuration):
         environ_prefix=None,
     )
 
+    # Days that the change log of the sync API keeps its entries. A sync client offline for
+    # longer lists its roots again.
+    SYNC_CHANGELOG_RETENTION_DAYS = values.PositiveIntegerValue(
+        30, environ_name="SYNC_CHANGELOG_RETENTION_DAYS", environ_prefix=None
+    )
+    SYNC_CHANGELOG_PURGE_SCHEDULE = values.Value(
+        None, environ_name="SYNC_CHANGELOG_PURGE_SCHEDULE", environ_prefix=None
+    )
+
     # External API Configuration
     # Configure available routes and actions for external_api endpoints
     EXTERNAL_API = values.DictValue(
@@ -1626,6 +1635,10 @@ class Base(Configuration):
             "item_version": {
                 "enabled": False,
                 "actions": [],
+            },
+            "sync": {
+                "enabled": False,
+                "actions": ["changes", "tree"],
             },
             "users": {
                 "enabled": True,

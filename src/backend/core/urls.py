@@ -86,6 +86,25 @@ if settings.OIDC_RESOURCE_SERVER_ENABLED:
             basename="resource_server_items",
         )
 
+    external_api_sync_urls = []
+    if settings.EXTERNAL_API.get("sync", {}).get("enabled", False):
+        external_api_sync_urls = [
+            path(
+                "sync/changes/",
+                external_api_viewsets.ResourceServerSyncViewSet.as_view(
+                    {"get": "changes"}, detail=False
+                ),
+                name="resource_server_sync_changes",
+            ),
+            path(
+                "sync/tree/<uuid:root_id>/",
+                external_api_viewsets.ResourceServerSyncViewSet.as_view(
+                    {"get": "tree"}, detail=False
+                ),
+                name="resource_server_sync_tree",
+            ),
+        ]
+
     users_access_config = settings.EXTERNAL_API.get("users", {})
     if users_access_config.get("enabled", False):
         external_api_router.register(
@@ -94,7 +113,7 @@ if settings.OIDC_RESOURCE_SERVER_ENABLED:
             basename="resource_server_users",
         )
 
-    external_api_urls = [*external_api_router.urls]
+    external_api_urls = [*external_api_router.urls, *external_api_sync_urls]
 
     # - Resource server nested routes under items
     external_api_item_related_router = DefaultRouter()

@@ -22,6 +22,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models.expressions import RawSQL
+from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.html import format_html
@@ -1486,6 +1487,14 @@ class Item(TreeModel, BaseModel):
             "or the client_id of the resource server that created it."
         ),
     )
+    sync_xid = models.BigIntegerField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=_(
+            "Transaction of the last change a sync client sees, set by a database trigger."
+        ),
+    )
 
     label_size = 7
 
@@ -1514,6 +1523,8 @@ class Item(TreeModel, BaseModel):
         ]
         indexes = [
             GistIndex(fields=["path"]),
+            # Finds the changes since a cursor of a sync client.
+            models.Index(fields=["sync_xid"], name="drive_item_sync_xid_idx"),
             models.Index(NLevel(models.F("path")), name="drive_item_path_nlevel_idx"),
             # Finds the children of an item, see ParentPath.
             models.Index(ParentPath(models.F("path")), name="item_parent_path_idx"),
@@ -2241,6 +2252,7 @@ class Item(TreeModel, BaseModel):
         self.save(update_fields=["deleted_at", "ancestors_deleted_at"])
 
         self._restore_subtree(current_deleted_at)
+        ItemChangeLog.record(self, ItemChangeLog.Kind.RESTORED)
 
         # Bring back the restriction trashed along the restricted folder. Restored
         # out of a trashed tree, the folder becomes a plain root instead.
@@ -2310,6 +2322,7 @@ class Item(TreeModel, BaseModel):
             self.path = str(self.id)
 
         self.save(update_fields=["path"])
+        ItemChangeLog.record(self, ItemChangeLog.Kind.MOVED, path=old_path)
 
         if self.type == ItemTypeChoices.FOLDER:
             # https://patshaughnessy.net/2017/12/14/manipulating-trees-using-sql-and-the-postgres-ltree-extension
@@ -2545,6 +2558,78 @@ class ItemAnalysis(BaseModel):
 
     def __str__(self):
         return f"Scan {self.pk} of {self.item_id}"
+
+
+class ItemChangeLog(models.Model):
+    """
+    What the row of an item cannot tell a sync client: where it was before a move, its
+    restoration or purge, and the accesses granted or withdrawn on it. The transaction id
+    orders it with the rows of items, which a trigger stamps the same way.
+    """
+
+    class Kind(models.TextChoices):
+        """Describe the change."""
+
+        MOVED = "moved", _("Moved")
+        RESTORED = "restored", _("Restored")
+        PURGED = "purged", _("Purged")
+        ACCESS_ADDED = "access_added", _("Access added")
+        ACCESS_CHANGED = "access_changed", _("Access changed")
+        ACCESS_REMOVED = "access_removed", _("Access removed")
+        LINK_ADDED = "link_added", _("Link opened")
+        LINK_REMOVED = "link_removed", _("Link forgotten")
+
+    id = models.BigAutoField(primary_key=True)
+    sync_xid = models.BigIntegerField(
+        db_default=Cast(
+            Cast(models.Func(function="pg_current_xact_id"), models.TextField()),
+            models.BigIntegerField(),
+        ),
+        db_index=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    item_id = models.UUIDField()
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    # The path of the item before a move or a purge: who could see it then.
+    path = PathField(null=True, blank=True)
+    user_id = models.UUIDField(null=True, blank=True)
+    team = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        db_table = "drive_item_change_log"
+        verbose_name = _("Item change")
+        verbose_name_plural = _("Item changes")
+
+    def __str__(self):
+        return f"{self.kind} {self.item_id}"
+
+    @classmethod
+    def record(cls, item, kind, *, path=None, user_id=None, team=""):
+        """Record a change of an item in the current transaction."""
+        return cls.objects.create(
+            item_id=item.pk,
+            kind=kind,
+            path=str(path if path is not None else item.path),
+            user_id=user_id,
+            team=team or "",
+        )
+
+
+class SyncLogPurge(models.Model):
+    """A purge of the change log: a cursor older than its horizon gets cursor_expired."""
+
+    purged_below = models.BigIntegerField(
+        help_text=_("Every change logged by a transaction below this id was deleted.")
+    )
+    purged_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "drive_sync_log_purge"
+        verbose_name = _("Change log purge")
+        verbose_name_plural = _("Change log purges")
+
+    def __str__(self):
+        return f"below {self.purged_below}"
 
 
 class BlobMigration(models.Model):

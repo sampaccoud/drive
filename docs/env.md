@@ -173,6 +173,8 @@ This document lists all configurable environment variables for the Drive applica
 | `PURGE_GRACE_DAYS` | Number of days before items and their associated file can be permanently purged from storage and database after the trashbin cutoff period | `7` |
 | `CLEAN_PENDING_ITEMS_SCHEDULE` | Schedule `clean_pending_items` with celery beat: a crontab expression (m h dom mon dow) followed by the command arguments, e.g. `30 0 * * * --hours=48`. Do not set it if the command already runs as a cron job (the Helm chart does), it would run twice. An invalid value stops the application at startup | |
 | `PURGE_DELETED_ITEMS_SCHEDULE` | Schedule `purge_deleted_items` with celery beat, same format, e.g. `45 0 * * *`. Do not set it if the command already runs as a cron job (the Helm chart does), it would run twice | |
+| `SYNC_CHANGELOG_PURGE_SCHEDULE` | Schedule `purge_sync_change_log` with celery beat, same format, e.g. `15 1 * * *`. It deletes the change log entries of the sync API older than `SYNC_CHANGELOG_RETENTION_DAYS` | |
+| `SYNC_CHANGELOG_RETENTION_DAYS` | Days that the change log of the sync API keeps its entries. A sync client whose cursor is older gets `cursor_expired` and lists its roots again | `30` |
 | `BLOB_STORAGE_ENABLED` | Use shared blobs for uploads with a SHA-256 hash, templates and conversions (see [upgrade instructions](../UPGRADE.md)) | `False` |
 | `BLOB_UPLOAD_CHALLENGE_ENABLED` | Allow [upload challenges](resource_server.md#skip-a-file-transfer-with-a-proof-of-possession) across organizations. Keep this off pending security review | `False` |
 | `BLOB_GC_SCHEDULE` | Schedule `gc_unreferenced_blobs` with Celery Beat, e.g. `15 1 * * *` | |

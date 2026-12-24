@@ -28,6 +28,7 @@ PERIODIC_COMMAND_SETTINGS = {
     "retry_blob_analyses": "BLOB_ANALYSIS_RETRY_SCHEDULE",
     "migrate_items_to_blobs": "BLOB_MIGRATION_SCHEDULE",
     "cleanup_blob_sources": "BLOB_SOURCE_CLEANUP_SCHEDULE",
+    "purge_sync_change_log": "SYNC_CHANGELOG_PURGE_SCHEDULE",
 }
 
 
