@@ -18,7 +18,7 @@ from lasuite.malware_detection.models import MalwareDetection
 
 from core.api.utils import sanitize_filename
 from core.models import BlobSource, Item, ItemTypeChoices, ItemUploadStateChoices
-from core.services import blob_migration, blob_sources, blobs, item_storage
+from core.services import blob_migration, blob_sources, blobs, item_storage, multipart
 
 from drive.celery_app import app
 
@@ -99,6 +99,9 @@ def _purge_item(item):
                 default_storage.delete(item.file_key)
             except FileNotFoundError:
                 pass
+            # An unfinished multipart upload keeps its parts until it is aborted.
+            if item.upload_hash:
+                multipart.abort(item.file_key)
             MalwareDetection.objects.filter(path=item.file_key).delete()
         else:
             # A purged file can no longer resume its history import.

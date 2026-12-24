@@ -56,6 +56,7 @@ def test_api_item_versions_list(role, django_assert_num_queries, settings):
     assert response.json()["results"] == [
         {
             "id": str(current.id),
+            "rank": current.rank,
             "created_at": current.created_at.isoformat().replace("+00:00", "Z"),
             "filename": "report.txt",
             "mimetype": "text/plain",
@@ -72,6 +73,7 @@ def test_api_item_versions_list(role, django_assert_num_queries, settings):
         },
         {
             "id": str(first.id),
+            "rank": first.rank,
             "created_at": first.created_at.isoformat().replace("+00:00", "Z"),
             "filename": "report.txt",
             "mimetype": "text/markdown",

@@ -14,6 +14,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from botocore.exceptions import ClientError
@@ -173,13 +174,18 @@ def stored_blob(content):
         yield blob
 
 
-def _object_hashes(s3_client, source, head):
+def _object_hashes(s3_client, source, head, *, multipart=False):
     """
     Return the plain SHA-256 and the content hash of an object. The checksum that the storage
     verified gives them without a read, except the content hash of a content of more than one
-    block: it stays None until a task reads the blob.
+    block: it stays None until a task reads the blob. The checksum of a multipart upload of
+    block-sized parts is the content hash, and the plain SHA-256 stays unknown.
     """
     checksum = head.get("ChecksumSHA256", "")
+    if multipart:
+        if "-" not in checksum:
+            raise ContentMismatch()
+        return None, base64.b64decode(checksum.split("-")[0]).hex()
     # The checksum of a multipart upload is not the hash of the content.
     if checksum and "-" not in checksum:
         sha256 = base64.b64decode(checksum).hex()
@@ -191,15 +197,18 @@ def _object_hashes(s3_client, source, head):
 
 
 @contextmanager
-def uploaded_blob(key, head, announced_hash=None, *, version_id=None):
-    """Give the blob of an object of the storage, locked until the end of the block."""
+def uploaded_blob(key, head, announced_hash=None, *, version_id=None, multipart=False):
+    """
+    Give the blob of an object of the storage, locked until the end of the block. The announced
+    hash is the plain SHA-256 of a single upload, or the content hash of a multipart one.
+    """
     s3_client = default_storage.connection.meta.client
     source = {"Bucket": default_storage.bucket_name, "Key": key}
     if version_id:
         source["VersionId"] = version_id
     try:
-        sha256, content_hash = _object_hashes(s3_client, source, head)
-        if announced_hash and sha256 != announced_hash:
+        sha256, content_hash = _object_hashes(s3_client, source, head, multipart=multipart)
+        if announced_hash and (content_hash if multipart else sha256) != announced_hash:
             raise ContentMismatch()
 
         with _locked_blob(head["ContentLength"], sha256=sha256, content_hash=content_hash) as blob:
@@ -292,8 +301,13 @@ def prove_possession(item, digest):
     # Two requests can read the challenge. Only one can delete it.
     if challenge is None or not cache.delete(key):
         raise ContentMismatch()
+    # The announced hash is the plain SHA-256 of a single upload or the content hash of a
+    # multipart one. A content of one block may be stored under its content hash.
+    known = Q(hash=item.upload_hash) | Q(content_hash=item.upload_hash)
+    if item.size <= CONTENT_BLOCK_SIZE:
+        known |= Q(content_hash=content_hash_of_digest(item.upload_hash))
     blob = models.Blob.objects.filter(
-        hash=item.upload_hash,
+        known,
         size=item.size,
         upload_state=models.ItemUploadStateChoices.READY,
     ).first()

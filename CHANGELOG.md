@@ -38,6 +38,7 @@ and this project adheres to
 - ✨(backend) let clients refuse a title a sibling has with on_conflict=fail
 - ✨(backend) hash every blob by its 16 MiB blocks, computed without a read when S3 verified it
 - ✨(backend) give the content hash, version, parent and lock of items in the items API
+- ✨(backend) upload large files and versions in 16 MiB parts, checked by S3 part by part
 
 ### Changed
 

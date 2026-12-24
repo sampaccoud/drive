@@ -14,6 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from drf_spectacular.utils import extend_schema_field
 from lasuite.drf.models.choices import LinkReachChoices
 from rest_framework import serializers
 
@@ -233,11 +234,109 @@ class ItemAccessLightSerializer(ItemAccessSerializer):
         ]
 
 
+# The part size of a multipart upload: the block size of the content hash, fixed.
+PART_SIZE = blobs.CONTENT_BLOCK_SIZE
+
+
+class PartSizeField(serializers.IntegerField):
+    """Ask for a multipart upload. The only part size is the block size of the content hash."""
+
+    def __init__(self, **kwargs):
+        super().__init__(
+            min_value=PART_SIZE,
+            max_value=PART_SIZE,
+            required=False,
+            write_only=True,
+            help_text=(
+                "Ask for a multipart upload of a file of more than one part, in parts of "
+                f"{PART_SIZE} bytes (the block size of the content hash): the upload hash is "
+                "then the content hash. Without it, a single signed PUT."
+            ),
+            **kwargs,
+        )
+
+
+class MultipartUploadSerializer(serializers.Serializer):
+    """Describe a multipart upload to the client."""
+
+    part_size = serializers.IntegerField()
+    parts = serializers.IntegerField()
+    expires_at = serializers.DateTimeField(
+        help_text="After this, the cleanup task aborts an unfinished upload."
+    )
+
+
+class PartToSignSerializer(serializers.Serializer):
+    """A part to upload, with its size and SHA-256."""
+
+    number = serializers.IntegerField(min_value=1, max_value=10_000)
+    size = serializers.IntegerField(min_value=1)
+    sha256 = serializers.CharField(help_text="Base64 SHA-256 of the part, as S3 expects it.")
+
+
+class PartsToSignSerializer(serializers.Serializer):
+    """Ask for the URLs of a batch of parts."""
+
+    parts = PartToSignSerializer(many=True, min_length=1, max_length=64)
+
+
+class SignedPartSerializer(serializers.Serializer):
+    """The URL of a part and the headers to send with it."""
+
+    number = serializers.IntegerField()
+    url = serializers.URLField()
+    headers = serializers.DictField(child=serializers.CharField())
+    expires_at = serializers.DateTimeField()
+
+
+class SignedPartsSerializer(serializers.Serializer):
+    """The URLs of a batch of parts."""
+
+    parts = SignedPartSerializer(many=True)
+
+
+class ReceivedPartSerializer(serializers.Serializer):
+    """A part that the storage holds."""
+
+    number = serializers.IntegerField()
+    etag = serializers.CharField()
+    size = serializers.IntegerField()
+
+
+class UploadStateSerializer(serializers.Serializer):
+    """The parts of an upload that the storage holds."""
+
+    parts_received = ReceivedPartSerializer(many=True)
+
+
+class CompletedPartSerializer(serializers.Serializer):
+    """A part of a multipart upload, as the storage acknowledged it."""
+
+    number = serializers.IntegerField(min_value=1, max_value=10_000)
+    etag = serializers.CharField()
+    sha256 = serializers.CharField(help_text="Base64 SHA-256 of the part, as signed.")
+
+
+class CompletedPartsSerializer(serializers.Serializer):
+    """Every part of a multipart upload, or nothing for a single upload."""
+
+    parts = CompletedPartSerializer(many=True, min_length=1, required=False)
+
+
 class VersionUploadSerializer(serializers.Serializer):
-    """Validate the size and SHA-256 digest of a new version."""
+    """Validate the size and hash of a new version."""
 
     size = serializers.IntegerField(min_value=0)
     upload_hash = serializers.RegexField(r"\A[0-9a-f]{64}\Z")
+    base_version = serializers.IntegerField(
+        min_value=0,
+        required=False,
+        help_text=(
+            "The content version that the new content replaces. Another current version "
+            "refuses the reservation with version_conflict."
+        ),
+    )
+    part_size = PartSizeField()
 
     def validate_size(self, value):
         """Apply the same upload limit as for new files."""
@@ -254,10 +353,19 @@ class VersionUploadConfirmationSerializer(serializers.Serializer):
     upload_token = serializers.CharField()
 
 
-class VersionUploadPolicySerializer(VersionUploadConfirmationSerializer):
-    """Return the signed PUT URL and the token for confirmation."""
+class VersionUploadEndedSerializer(VersionUploadConfirmationSerializer, CompletedPartsSerializer):
+    """Confirm a pending upload, with its parts if it is a multipart one."""
 
-    policy = serializers.URLField()
+
+class VersionPartsToSignSerializer(VersionUploadConfirmationSerializer, PartsToSignSerializer):
+    """Ask for the URLs of a batch of parts of a version upload."""
+
+
+class VersionUploadPolicySerializer(VersionUploadConfirmationSerializer):
+    """Return the token for confirmation and how to upload: a signed PUT URL or parts."""
+
+    policy = serializers.URLField(required=False)
+    upload = MultipartUploadSerializer(required=False)
 
 
 class ItemVersionSerializer(serializers.ModelSerializer):
@@ -282,6 +390,7 @@ class ItemVersionSerializer(serializers.ModelSerializer):
         model = models.ItemVersion
         fields = [
             "id",
+            "rank",
             "created_at",
             "filename",
             "mimetype",
@@ -856,6 +965,10 @@ class CreateItemSerializer(ItemSerializer):
         r"^[0-9a-f]{64}$", required=False, allow_null=True, write_only=True
     )
     upload_challenge = UploadChallengeRangeSerializer(read_only=True, allow_null=True)
+    part_size = PartSizeField()
+    upload = serializers.SerializerMethodField(
+        help_text="How to upload a file created with part_size: parts instead of a policy."
+    )
 
     class Meta:
         model = models.Item
@@ -894,6 +1007,8 @@ class CreateItemSerializer(ItemSerializer):
             "extension",
             "upload_hash",
             "upload_challenge",
+            "part_size",
+            "upload",
         ]
         read_only_fields = [
             "abilities",
@@ -1020,11 +1135,21 @@ class CreateItemSerializer(ItemSerializer):
         if item.type != models.ItemTypeChoices.FILE:
             return None
 
+        # A multipart upload signs its parts instead.
+        if getattr(item, "upload", None):
+            return None
+
         # A file from a template has its content, in any state that its blob gives it.
         if item.upload_state != models.ItemUploadStateChoices.PENDING:
             return None
 
         return utils.generate_upload_policy(item)
+
+    @extend_schema_field(MultipartUploadSerializer(allow_null=True))
+    def get_upload(self, item):
+        """Describe the multipart upload of a file created with part_size."""
+        upload = getattr(item, "upload", None)
+        return MultipartUploadSerializer(upload).data if upload else None
 
     def get_numchild(self, _item):
         """On creation, an item can not have children, return directly 0"""

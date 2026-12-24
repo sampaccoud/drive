@@ -713,9 +713,9 @@ def test_services_blobs_move_item_to_blob_object_changed_after_the_hash():
     item_key = item.file_key
     object_hashes = blobs._object_hashes  # pylint: disable=protected-access
 
-    def hash_then_rewrite(*args):
+    def hash_then_rewrite(*args, **kwargs):
         """Return the hashes of the object, then replace its content."""
-        result = object_hashes(*args)
+        result = object_hashes(*args, **kwargs)
         default_storage.connection.meta.client.put_object(
             Bucket=default_storage.bucket_name, Key=item_key, Body=b"new content"
         )

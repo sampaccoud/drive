@@ -15,7 +15,7 @@ from core import models
 from core.api import utils
 from core.entitlements import get_entitlements_backend
 from core.entitlements.backends.base import CanUploadReason
-from core.services import blobs
+from core.services import blobs, multipart
 from core.services.uploads import reserve_upload
 from core.tasks.item import process_item_purge
 from wopi.services.lock import LockService
@@ -49,12 +49,20 @@ def _salt(item_id, user):
     return f"drive.version-upload:{item_id}:{user.pk}"
 
 
-def reserve(item, user, size, upload_hash):
-    """Reserve space for the creator without granting access to the temporary item."""
+# pylint: disable-next=too-many-arguments
+def reserve(item, user, size, upload_hash, *, base_version=None, part_size=None):  # noqa: PLR0913
+    """
+    Reserve space for the creator without granting access to the temporary item. A base
+    version must be the current one. A part size asks for a multipart upload.
+    """
     _check_target(item)
     current = item.versions.first()
     if current is None or current.blob_id != item.blob_id:
         raise VersionConflict()
+    if base_version is not None and current.rank != base_version:
+        raise VersionConflict()
+    if part_size is not None:
+        multipart.check_size(size)
 
     # A private root without accesses uses the existing quota and stale upload cleanup.
     creator_limit = _("The file creator has reached their storage limit.")
@@ -84,10 +92,13 @@ def reserve(item, user, size, upload_hash):
             upload_hash=upload_hash,
             source=models.ItemSourceChoices.UPLOAD,
         )
-        policy = utils.generate_upload_policy(pending)
+        if part_size is None:
+            upload = {"policy": utils.generate_upload_policy(pending)}
+        else:
+            upload = {"upload": multipart.start(pending)}
 
     token = signing.dumps([str(pending.pk), str(current.pk)], salt=_salt(item.pk, user))
-    return {"policy": policy, "upload_token": token}
+    return {**upload, "upload_token": token}
 
 
 def _reservation(item_id, user, token):
@@ -106,6 +117,17 @@ def _reservation(item_id, user, token):
         ancestors_deleted_at__isnull=True,
         hard_deleted_at__isnull=True,
     ), version_id
+
+
+def pending_upload(item, user, upload_token):
+    """Return the pending upload of a token, for its parts."""
+    reservations, _ = _reservation(item.pk, user, upload_token)
+    upload = reservations.first()
+    if upload is None:
+        raise exceptions.ValidationError(
+            _("This upload is no longer pending."), code="invalid_upload"
+        )
+    return upload
 
 
 def _read_upload(pending):
@@ -141,6 +163,8 @@ def _release(reservations):
     """Release a refused upload unless a concurrent confirmation already consumed it."""
     pending = reservations.select_for_update().first()
     if pending:
+        # The storage keeps the parts of an unfinished multipart upload until it is aborted.
+        transaction.on_commit(partial(multipart.abort, pending.file_key), robust=True)
         _retire(pending)
 
 
@@ -188,13 +212,20 @@ def _attach(target, user, current, blob, mimetype):
     return version, True
 
 
-def confirm(item, user, upload_token):
-    """Consume the reservation and report whether the upload created a version."""
+def confirm(item, user, upload_token, parts=None):
+    """
+    Consume the reservation and report whether the upload created a version. A multipart
+    upload gives its parts: the storage completes it first.
+    """
     reservations, version_id = _reservation(item.pk, user, upload_token)
     try:
         pending = reservations.get()
+        if parts:
+            multipart.complete(pending, parts)
         head, mimetype = _read_upload(pending)
-        with blobs.uploaded_blob(pending.file_key, head, pending.upload_hash) as blob:
+        with blobs.uploaded_blob(
+            pending.file_key, head, pending.upload_hash, multipart=bool(parts)
+        ) as blob:
             pending = reservations.select_for_update().get()
             target, current = _locked_target(item, user, pending, version_id)
             version, created = _attach(target, user, current, blob, mimetype)

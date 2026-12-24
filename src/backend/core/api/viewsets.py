@@ -56,7 +56,14 @@ from rest_framework_api_key.permissions import HasAPIKey
 
 from core import enums, models
 from core.entitlements import get_entitlements_backend
-from core.services import blob_sources, blobs, item_analyses, version_downloads, version_uploads
+from core.services import (
+    blob_sources,
+    blobs,
+    item_analyses,
+    multipart,
+    version_downloads,
+    version_uploads,
+)
 from core.services.accesses import (
     batch_share_process_rows,
     synchronize_descendants_accesses,
@@ -751,10 +758,22 @@ class ItemViewSet(
             role=models.RoleChoices.OWNER,
         )
 
+    @staticmethod
+    def _check_multipart(data):
+        """Refuse a multipart upload without a blob, or for a file of one part."""
+        # The checksum of the parts is the content hash, which only a blob uses.
+        if not data.get("upload_hash"):
+            raise drf.exceptions.ValidationError(
+                {"part_size": _("A multipart upload needs blob storage and a hash.")},
+                code="part_size_invalid",
+            )
+        multipart.check_size(data["size"])
+
     def _create_item(self, serializer, parent=None):
         """Use the same admission check for root, child and external API uploads."""
         data = serializer.validated_data.copy()
         extension = data.pop("extension", None)
+        part_size = data.pop("part_size", None)
         if (
             not settings.BLOB_STORAGE_ENABLED
             or extension
@@ -762,6 +781,8 @@ class ItemViewSet(
         ):
             # Without a hash, the uploaded content stays under the key of the item.
             data.pop("upload_hash", None)
+        if part_size is not None:
+            self._check_multipart(data)
         attributes = self.get_create_extra_attributes()
         if extension:
             source = models.ItemSourceChoices.TEMPLATE
@@ -784,6 +805,8 @@ class ItemViewSet(
             serializer.instance.upload_challenge = self._create_upload_challenge(
                 serializer.instance
             )
+            if part_size is not None:
+                serializer.instance.upload = multipart.start(serializer.instance)
         else:
             if extension:
                 self._check_can_upload(self.request.user, data["type"])
@@ -1089,14 +1112,21 @@ class ItemViewSet(
 
         return drf_response.Response(serializer.data, status=status.HTTP_200_OK)
 
+    @extend_schema(request=serializers.CompletedPartsSerializer)
     @drf.decorators.action(detail=True, methods=["post"], url_path="upload-ended")
     def upload_ended(self, request, *args, **kwargs):
         """
-        Start the analysis of an item after a successful upload.
+        Start the analysis of an item after a successful upload. A multipart upload gives its
+        parts: the storage completes it first.
         """
 
         item = self.get_object()
         self._check_pending_file(item)
+        completed = serializers.CompletedPartsSerializer(data=request.data)
+        completed.is_valid(raise_exception=True)
+        parts = completed.validated_data.get("parts")
+        if parts:
+            multipart.complete(item, parts)
 
         if item.size is None:
             can_upload = get_entitlements_backend().can_upload(item.creator)
@@ -1179,7 +1209,7 @@ class ItemViewSet(
                 )
 
         blob_context = (
-            blobs.uploaded_blob(upload_key, head_response, item.upload_hash)
+            blobs.uploaded_blob(upload_key, head_response, item.upload_hash, multipart=bool(parts))
             if item.upload_hash
             else contextlib.nullcontext()
         )
@@ -1235,7 +1265,34 @@ class ItemViewSet(
         except blobs.ContentMismatch as error:
             raise failure from error
 
+        # The parts uploaded before the proof are of no use.
+        multipart.abort(item.file_key)
         return self._uploaded_response(request, item)
+
+    @extend_schema(
+        methods=["POST"],
+        request=serializers.PartsToSignSerializer,
+        responses=serializers.SignedPartsSerializer,
+    )
+    @extend_schema(methods=["GET"], responses=serializers.UploadStateSerializer)
+    @drf.decorators.action(detail=True, methods=["get", "post"], url_path="upload-parts")
+    def upload_parts(self, request, *args, **kwargs):
+        """
+        Sign the URLs of a batch of parts of the multipart upload of a new file (POST), or
+        list the parts that the storage holds, to resume after a cut (GET).
+        """
+        item = self.get_object()
+        self._check_pending_file(item)
+        if request.method == "GET":
+            return drf_response.Response({"parts_received": multipart.received(item)})
+
+        serializer = serializers.PartsToSignSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return drf_response.Response(
+            serializers.SignedPartsSerializer(
+                {"parts": multipart.sign(item, serializer.validated_data["parts"])}
+            ).data
+        )
 
     def _validate_uploaded_size(self, item, file_size):
         """Verify storage metadata even though the PUT has a signed length."""
@@ -2977,7 +3034,7 @@ class ItemVersionViewSet(
         return drf_response.Response(policy, status=status.HTTP_201_CREATED)
 
     @extend_schema(
-        request=serializers.VersionUploadConfirmationSerializer,
+        request=serializers.VersionUploadEndedSerializer,
         responses={
             200: OpenApiResponse(
                 serializers.ItemVersionSerializer, description="Unchanged content."
@@ -2988,8 +3045,8 @@ class ItemVersionViewSet(
     )
     @drf.decorators.action(detail=False, methods=["post"], url_path="upload-ended")
     def upload_ended(self, request, *args, **kwargs):
-        """Attach the verified upload to the chosen file."""
-        serializer = serializers.VersionUploadConfirmationSerializer(data=request.data)
+        """Attach the verified upload to the chosen file, completing a multipart one first."""
+        serializer = serializers.VersionUploadEndedSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         version, created = version_uploads.confirm(
             self.item, request.user, **serializer.validated_data
@@ -2997,6 +3054,41 @@ class ItemVersionViewSet(
         return drf_response.Response(
             self.get_serializer(version).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        methods=["POST"],
+        request=serializers.VersionPartsToSignSerializer,
+        responses=serializers.SignedPartsSerializer,
+    )
+    @extend_schema(
+        methods=["GET"],
+        parameters=[OpenApiParameter("upload_token", str, required=True)],
+        responses=serializers.UploadStateSerializer,
+    )
+    @drf.decorators.action(detail=False, methods=["get", "post"], url_path="upload-parts")
+    def upload_parts(self, request, *args, **kwargs):
+        """
+        Sign the URLs of a batch of parts of a multipart version upload (POST), or list the
+        parts that the storage holds, to resume after a cut (GET).
+        """
+        if request.method == "GET":
+            serializer = serializers.VersionUploadConfirmationSerializer(data=request.query_params)
+            serializer.is_valid(raise_exception=True)
+            pending = version_uploads.pending_upload(
+                self.item, request.user, **serializer.validated_data
+            )
+            return drf_response.Response({"parts_received": multipart.received(pending)})
+
+        serializer = serializers.VersionPartsToSignSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        pending = version_uploads.pending_upload(
+            self.item, request.user, serializer.validated_data["upload_token"]
+        )
+        return drf_response.Response(
+            serializers.SignedPartsSerializer(
+                {"parts": multipart.sign(pending, serializer.validated_data["parts"])}
+            ).data
         )
 
     @extend_schema(request=serializers.VersionUploadConfirmationSerializer, responses={204: None})
