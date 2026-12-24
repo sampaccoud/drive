@@ -21,6 +21,10 @@ class PermissionsBackend(ABC):
     def effective_accesses(self, item: models.Item) -> QuerySet[models.ItemAccess]:
         """Return the accesses applying to the item, direct or inherited."""
 
+    def effective_accesses_counts(self, items) -> dict:
+        """Return the number of accesses applying to each item, by item id."""
+        return {item.pk: self.effective_accesses(item).count() for item in items}
+
     @abstractmethod
     def roles_at(self, user: models.User | AnonymousUser, path: str) -> QuerySet[str]:
         """Return the roles the user holds at the given path, direct or inherited."""

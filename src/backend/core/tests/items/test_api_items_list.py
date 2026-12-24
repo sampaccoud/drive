@@ -315,7 +315,7 @@ def test_api_items_list_authenticated_direct(django_assert_num_queries):
         str(child4_with_access.id),
     }
 
-    with django_assert_num_queries(10):
+    with django_assert_num_queries(7):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
@@ -355,7 +355,7 @@ def test_api_items_list_authenticated_via_team(django_assert_num_queries, mock_u
 
     expected_ids = {str(item.id) for item in items_team1 + items_team2}
 
-    with django_assert_num_queries(10):
+    with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
@@ -399,7 +399,7 @@ def test_api_items_list_authenticated_link_reach_restricted(
     folder_item = factories.ItemFactory(link_reach="public", type=models.ItemTypeChoices.FOLDER)
     models.LinkTrace.objects.create(item=folder_item, user=user)
 
-    with django_assert_num_queries(8):
+    with django_assert_num_queries(7):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
@@ -457,7 +457,7 @@ def test_api_items_list_authenticated_link_reach_public_or_authenticated(
         str(visible_child.id),
     }
 
-    with django_assert_num_queries(11):
+    with django_assert_num_queries(9):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
@@ -562,7 +562,7 @@ def test_api_items_list_favorites_no_extra_queries(django_assert_num_queries):
     )
 
     url = "/api/v1.0/items/"
-    with django_assert_num_queries(13):
+    with django_assert_num_queries(7):
         response = client.get(url)
 
     # nb_accesses should now be cached

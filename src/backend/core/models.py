@@ -1732,7 +1732,16 @@ class Item(TreeModel, BaseModel):
         for cache_key, nb_accesses in cache.get_many(list(items_by_cache_key)).items():
             if nb_accesses is not None:
                 # pylint: disable-next=protected-access
-                items_by_cache_key[cache_key]._nb_accesses = nb_accesses  # noqa: SLF001
+                items_by_cache_key.pop(cache_key)._nb_accesses = nb_accesses  # noqa: SLF001
+        # The items missing from the cache are counted together, not one query each.
+        if items_by_cache_key:
+            counts = get_permissions_backend().effective_accesses_counts(
+                list(items_by_cache_key.values())
+            )
+            for item in items_by_cache_key.values():
+                # pylint: disable-next=protected-access
+                item._nb_accesses = counts[item.pk]  # noqa: SLF001
+            cache.set_many({key: counts[item.pk] for key, item in items_by_cache_key.items()})
 
     @classmethod
     def prefetch_content_versions(cls, items):

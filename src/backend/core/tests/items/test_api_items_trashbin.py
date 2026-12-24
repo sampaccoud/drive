@@ -162,7 +162,7 @@ def test_api_items_trashbin_authenticated_direct(django_assert_num_queries):
 
     expected_ids = {str(item1.id), str(item2.id), str(item3.id)}
 
-    with django_assert_num_queries(9):
+    with django_assert_num_queries(7):
         response = client.get("/api/v1.0/items/trashbin/")
 
     with django_assert_num_queries(6):
@@ -259,7 +259,7 @@ def test_api_items_trashbin_authenticated_via_team(django_assert_num_queries, mo
 
     expected_ids = {str(deleted_item_team1.id), str(deleted_item_team2.id)}
 
-    with django_assert_num_queries(7):
+    with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/trashbin/")
 
     with django_assert_num_queries(5):

@@ -6,7 +6,7 @@ from functools import cached_property
 
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 
 from lasuite.drf.models.choices import LinkReachChoices, RoleChoices
 
@@ -265,6 +265,24 @@ class RolePermissionsBackend(PermissionsBackend):
         # looking them up by id is much faster than an ancestors lookup on paths,
         # see roles_at and docs/scaling.md
         return models.ItemAccess.objects.filter(item_id__in=str(item.path).split("."))
+
+    def effective_accesses_counts(self, items) -> dict:
+        """Count the accesses of many items in one query, on the ids of their path labels."""
+        labels = {label for item in items for label in str(item.path).split(".")}
+        if not labels:
+            return {}
+        counts = dict(
+            models.ItemAccess.objects.filter(item_id__in=labels)
+            .order_by()
+            .values("item_id")
+            .annotate(count=Count("id"))
+            .values_list("item_id", "count")
+        )
+        counts = {str(item_id): count for item_id, count in counts.items()}
+        return {
+            item.pk: sum(counts.get(label, 0) for label in str(item.path).split("."))
+            for item in items
+        }
 
     def roles_at(self, user: models.User | AnonymousUser, path: str) -> QuerySet[str]:
         """Return the roles the user holds at the given path, direct or inherited."""

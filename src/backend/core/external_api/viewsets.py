@@ -305,8 +305,10 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
 
     def tree(self, request, *args, root_id=None, **kwargs):
         """Every item under a root, flat, ordered by path, the root first."""
-        root = self.get_queryset_for_descendants().filter(pk=root_id).first()
-        if root is None:
+        root = models.Item.objects.filter(
+            pk=root_id, ancestors_deleted_at__isnull=True, hard_deleted_at__isnull=True
+        ).first()
+        if root is None or not root.get_abilities(request.user).get("retrieve"):
             raise NotFound()
         limit = self._limit()
         raw_cursor = request.query_params.get("cursor")

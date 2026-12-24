@@ -49,6 +49,7 @@ and this project adheres to
   instead of gunicorn (cf [upgrade](UPGRADE.md))
 - ⚡️(backend) stream the export of a folder chunk by chunk under ASGI
 - ⚡️(backend) stream the WOPI file contents chunk by chunk under ASGI
+- ⚡️(backend) count the accesses of a page of items in one query, not one per item
 
 ### Fixed
 
