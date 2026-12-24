@@ -115,6 +115,8 @@ The `sync` resource is disabled by default. It serves a sync client, such as the
 - `GET /external_api/v1.0/sync/changes/?cursor=…&limit=…` gives the changes of the user's scope since the cursor: the current state of each changed item, or the reason it left (`trashed`, `purged`, `moved_out`, `access_lost`, `blocked`), and the user's roots. Without a cursor, it gives the roots and a cursor to start from. A cursor older than `SYNC_CHANGELOG_RETENTION_DAYS` gets `410 cursor_expired`.
 - `GET /external_api/v1.0/sync/tree/{root_id}/?cursor=…&limit=…` lists every item under a root, flat, ordered by path, by pages of up to 1000 items. Its first page gives the cursor to follow the changes from.
 
+Both return items with the fields a sync client reads only: where the item sits (`parent_id`), its `content_hash` and `content_version`, `upload_state`, `is_locked`, the user's `user_role` and four `abilities` (`children_create`, `update`, `move`, `destroy`), and its `creator`. The item list fields for display (links, favorites, counts, URLs) are left out: a tree of many thousands of items is listed several times faster. Each root of `sync/changes` says how the user reaches it (`access`: `owner`, `direct`, `team`, `link`) and, for a share, who shared it (`shared_by`, from the access's `granted_by`; null for a link, an owned root, or an access granted before Drive recorded it).
+
 Schedule `purge_sync_change_log` (`SYNC_CHANGELOG_PURGE_SCHEDULE`, or a cron job) to delete the old entries of the change log.
 
 ## Skip a file transfer with a proof of possession

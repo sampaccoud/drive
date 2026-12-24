@@ -128,6 +128,50 @@ def test_external_api_sync_without_a_cursor_gives_the_roots(client, user):
     assert roots[str(public.pk)]["access"] == "link"
 
 
+def test_external_api_sync_roots_say_who_shared_them(client, user, mock_user_teams):
+    """
+    A shared root names who shared it, the person of a direct access winning over a team's;
+    an owned root, a root opened by a link and an access granted before it was recorded do not.
+    """
+    mock_user_teams.return_value = ["lasuite"]
+    lea = factories.UserFactory(full_name="Léa Moreau")
+    paul = factories.UserFactory(full_name="Paul Martin")
+    by_name = _folder()
+    factories.UserItemAccessFactory(item=by_name, user=user, role="reader", granted_by=lea)
+    factories.TeamItemAccessFactory(item=by_name, team="lasuite", role="reader", granted_by=paul)
+    by_team = _folder()
+    factories.TeamItemAccessFactory(item=by_team, team="lasuite", role="editor", granted_by=paul)
+    unknown = _folder(users=[(user, "reader")])
+    mine = _folder(users=[(user, "owner")])
+    public = _folder(link_reach="public")
+    models.LinkTrace.objects.create(item=public, user=user)
+
+    roots = {root["id"]: root for root in client.get(CHANGES).json()["roots"]}
+
+    assert roots[str(by_name.pk)]["shared_by"] == {"id": str(lea.pk), "full_name": "Léa Moreau"}
+    assert roots[str(by_team.pk)]["access"] == "team"
+    assert roots[str(by_team.pk)]["shared_by"]["full_name"] == "Paul Martin"
+    assert roots[str(unknown.pk)]["shared_by"] is None
+    assert roots[str(mine.pk)]["shared_by"] is None
+    assert roots[str(public.pk)]["shared_by"] is None
+
+
+def test_external_api_sync_a_root_opened_by_its_link_gives_the_link_role(client, user):
+    """Reached by its link only, a root and its items carry the role of the link."""
+    public = _folder(link_reach="authenticated", link_role="editor")
+    child = _file(public)
+    models.LinkTrace.objects.create(item=public, user=user)
+
+    roots = client.get(CHANGES).json()["roots"]
+    items = client.get(f"/external_api/v1.0/sync/tree/{public.pk}/").json()["items"]
+
+    assert [(root["access"], root["user_role"]) for root in roots] == [("link", "editor")]
+    assert {item["id"]: item["user_role"] for item in items} == {
+        str(public.pk): "editor",
+        str(child.pk): "editor",
+    }
+
+
 def test_external_api_sync_tree_is_flat_ordered_and_paged(client, user):
     """The subtree of a root, root first, parents before children, by pages."""
     root = _folder(users=[(user, "owner")])
@@ -155,6 +199,55 @@ def test_external_api_sync_tree_of_a_root_out_of_reach(client):
     response = client.get(f"/external_api/v1.0/sync/tree/{_folder().pk}/")
 
     assert response.status_code == 404
+
+
+SYNC_ITEM_FIELDS = {
+    "id",
+    "parent_id",
+    "type",
+    "title",
+    "size",
+    "mimetype",
+    "content_hash",
+    "content_version",
+    "upload_state",
+    "target",
+    "is_locked",
+    "user_role",
+    "abilities",
+    "creator",
+    "created_at",
+    "updated_at",
+}
+
+
+def test_external_api_sync_items_carry_only_what_a_sync_client_reads(client, user):
+    """
+    Items of the tree and of the feed have the sync fields only: no display fields, the four
+    abilities the client acts on, and who added the item.
+    """
+    adder = factories.UserFactory(full_name="Toto Martin")
+    root = _folder(users=[(user, "reader")])
+    cursor = _start(client)
+    file = _file(root, creator=adder, title="Budget.xlsx")
+
+    tree = client.get(f"/external_api/v1.0/sync/tree/{root.pk}/").json()["items"]
+    changes, _, _ = _changes(client, cursor)
+
+    fed = next(change["item"] for change in changes if change["item"]["id"] == str(file.pk))
+    listed = next(item for item in tree if item["id"] == str(file.pk))
+    for item in (fed, listed):
+        assert set(item) == SYNC_ITEM_FIELDS
+        assert item["abilities"] == {
+            "children_create": False,
+            "update": False,
+            "move": False,
+            "destroy": False,
+        }
+        assert item["user_role"] == "reader"
+        assert item["parent_id"] == str(root.pk)
+        assert item["creator"]["full_name"] == "Toto Martin"
+    assert set(tree[0]) == SYNC_ITEM_FIELDS
 
 
 def test_external_api_sync_writes_come_as_current_states_parents_first(client, user):

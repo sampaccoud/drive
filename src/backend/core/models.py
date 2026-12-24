@@ -371,7 +371,12 @@ class User(AbstractBaseUser, BaseModel, auth_models.PermissionsMixin):
 
         ItemAccess.objects.bulk_create(
             [
-                ItemAccess(user=self, item=invitation.item, role=invitation.role)
+                ItemAccess(
+                    user=self,
+                    item=invitation.item,
+                    role=invitation.role,
+                    granted_by_id=invitation.issuer_id,
+                )
                 for invitation in valid_invitations
             ]
         )
@@ -2802,6 +2807,15 @@ class ItemAccess(BaseModel):
     )
     team = models.CharField(max_length=100, blank=True)
     role = models.CharField(max_length=20, choices=RoleChoices.choices, default=RoleChoices.READER)
+    # Who shared the item with this user or team, for a sync client's "shared with you by".
+    # Empty for the accesses made before it was recorded and for an owner's own access.
+    granted_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
 
     objects = ItemAccessManager()
 

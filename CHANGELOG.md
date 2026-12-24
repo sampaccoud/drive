@@ -50,6 +50,7 @@ and this project adheres to
 - ⚡️(backend) stream the export of a folder chunk by chunk under ASGI
 - ⚡️(backend) stream the WOPI file contents chunk by chunk under ASGI
 - ⚡️(backend) count the accesses of a page of items in one query, not one per item
+- ⚡️(backend) serve sync items with the fields a sync client reads only, and say who shared each root
 
 ### Fixed
 

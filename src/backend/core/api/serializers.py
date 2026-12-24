@@ -466,7 +466,47 @@ class ItemListSerializer(serializers.ListSerializer):
         return super().to_representation(items)
 
 
-class ListItemSerializer(serializers.ModelSerializer):
+class SyncFieldsMixin:
+    """The fields a sync client reads to compare an item with its local copy."""
+
+    def get_content_hash(self, item) -> str | None:
+        """
+        Return the content hash of the blob the item serves. An item only moves to another
+        blob once that content is complete, so the hash always names the bytes a download
+        returns. A large blob created before the content hash has none until a task reads
+        it: a sync client asking for it starts that task.
+        """
+        if item.blob_id is None:
+            return None
+        if item.blob.content_hash is None and self.context.get("request_content_hashes"):
+            blobs.request_content_hash(item.blob_id)
+        return item.blob.content_hash
+
+    def get_content_version(self, item) -> int | None:
+        """
+        Return the rank of the file's current version, read for a whole page at once by
+        the list serializer. A file whose upload has not ended has none, nor has a folder.
+        """
+        return item.content_version
+
+    def get_parent_id(self, item) -> str | None:
+        """Read the parent from the path, whose labels are the ids of the ancestors."""
+        if len(item.path) < 2:
+            return None
+        return str(item.path[-2])
+
+    def get_is_locked(self, item) -> bool:
+        """Only a file can be open in an online editor."""
+        if item.type != models.ItemTypeChoices.FILE:
+            return False
+        # Read for a whole page at once by the list serializer.
+        locked = getattr(item, "_is_locked", None)
+        if locked is None:
+            return LockService(item).is_locked()
+        return locked
+
+
+class ListItemSerializer(SyncFieldsMixin, serializers.ModelSerializer):
     """Serialize items with limited fields for display in lists."""
 
     abilities = serializers.SerializerMethodField(read_only=True)
@@ -691,42 +731,6 @@ class ListItemSerializer(serializers.ModelSerializer):
         """Return whether the item link is protected by a password."""
         return bool(item.link_password)
 
-    def get_content_hash(self, item) -> str | None:
-        """
-        Return the content hash of the blob the item serves. An item only moves to another
-        blob once that content is complete, so the hash always names the bytes a download
-        returns. A large blob created before the content hash has none until a task reads
-        it: a sync client asking for it starts that task.
-        """
-        if item.blob_id is None:
-            return None
-        if item.blob.content_hash is None and self.context.get("request_content_hashes"):
-            blobs.request_content_hash(item.blob_id)
-        return item.blob.content_hash
-
-    def get_content_version(self, item) -> int | None:
-        """
-        Return the rank of the file's current version, read for a whole page at once by
-        the list serializer. A file whose upload has not ended has none, nor has a folder.
-        """
-        return item.content_version
-
-    def get_parent_id(self, item) -> str | None:
-        """Read the parent from the path, whose labels are the ids of the ancestors."""
-        if len(item.path) < 2:
-            return None
-        return str(item.path[-2])
-
-    def get_is_locked(self, item) -> bool:
-        """Only a file can be open in an online editor."""
-        if item.type != models.ItemTypeChoices.FILE:
-            return False
-        # Read for a whole page at once by the list serializer.
-        locked = getattr(item, "_is_locked", None)
-        if locked is None:
-            return LockService(item).is_locked()
-        return locked
-
 
 class ListItemLightSerializer(ListItemSerializer):
     """
@@ -802,6 +806,84 @@ class ListItemLightSerializer(ListItemSerializer):
             "quota_excluded",
             "source",
         ]
+
+
+class SyncItemSerializer(SyncFieldsMixin, serializers.ModelSerializer):
+    """
+    Serialize an item for a sync client: what it needs to place the item on disk, compare
+    its content and know what the user may do with it, and nothing for display. The item
+    list fields cost most of a page of thousands of items (links, favorites, counts).
+    """
+
+    # The abilities a sync client acts on, out of all those Drive computes.
+    SYNC_ABILITIES = ("children_create", "update", "move", "destroy")
+
+    abilities = serializers.SerializerMethodField(read_only=True)
+    user_role = serializers.SerializerMethodField()
+    target = RestrictionTargetSerializer(read_only=True, allow_null=True)
+    content_hash = serializers.SerializerMethodField()
+    content_version = serializers.SerializerMethodField()
+    parent_id = serializers.SerializerMethodField()
+    is_locked = serializers.SerializerMethodField()
+    # Who added the item, for the "Toto added X" a sync client shows about a new item.
+    creator = UserLightSerializer(read_only=True)
+
+    class Meta:
+        model = models.Item
+        list_serializer_class = ItemListSerializer
+        fields = [
+            "id",
+            "parent_id",
+            "type",
+            "title",
+            "size",
+            "mimetype",
+            "content_hash",
+            "content_version",
+            "upload_state",
+            "target",
+            "is_locked",
+            "user_role",
+            "abilities",
+            "creator",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+    def to_representation(self, instance):
+        """The user's role depends on the links of the ancestors, read once for the page."""
+        paths_links_mapping = self.context.get("paths_links_mapping")
+        if paths_links_mapping is not None:
+            links = paths_links_mapping.get(str(instance.path[:-1]), [])
+            instance.ancestors_link_definition = models.get_equivalent_link_definition(links)
+        return super().to_representation(instance)
+
+    def get_abilities(self, item) -> dict:
+        """Return the abilities a sync client acts on."""
+        request = self.context.get("request")
+        if not request:
+            return {}
+        abilities = item.get_abilities(request.user)
+        return {name: abilities[name] for name in self.SYNC_ABILITIES}
+
+    def get_user_role(self, item):
+        """
+        Return the role of the user on the item, ancestors included. A user who reaches the
+        item by its link only has no access: the link's role is theirs, since the sync
+        contract always gives a role.
+        """
+        request = self.context.get("request")
+        if not request:
+            return None
+        return item.get_role(request.user) or link_role(item)
+
+
+def link_role(item):
+    """The role the link of an item gives, none when the link is restricted."""
+    if item.computed_link_reach in (None, LinkReachChoices.RESTRICTED):
+        return None
+    return item.computed_link_role
 
 
 class SearchItemSerializer(ListItemSerializer):

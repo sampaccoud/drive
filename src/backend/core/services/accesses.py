@@ -57,7 +57,9 @@ def batch_share_process_rows(item, issuer, rows):
                 ) >= models.RoleChoices.get_priority(role):
                     skipped.append({"email": email, "reason": "already_shared"})
                     continue
-                access = models.ItemAccess.objects.create(item=item, user=user, role=role)
+                access = models.ItemAccess.objects.create(
+                    item=item, user=user, role=role, granted_by=issuer
+                )
                 synchronize_descendants_accesses(item, access)
                 created_accesses.append((email, role))
             elif email in already_invited:

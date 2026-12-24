@@ -186,22 +186,20 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
         return min(max(limit, 1), SYNC_PAGE_SIZE_MAX)
 
     def _annotated(self, queryset):
-        """Annotate items as the item list does, for their roles and abilities."""
+        """Annotate items with what their roles, abilities, content hash and creator need."""
         user = self.request.user
         return (
-            queryset.select_related("creator", "blob")
+            queryset.select_related("blob", "creator")
             .with_restriction_target(user)
             .annotate_has_restriction()
-            .annotate_is_favorite(user)
             .annotate_user_roles(user)
-            .annotate_with_numchild()
             .annotate_user_has_link_trace(user)
             .annotate_user_has_direct_access(user)
         )
 
     def _serialize(self, items):
-        """Write items as the item list does, abilities included, in few queries."""
-        return serializers.ListItemSerializer(
+        """Write items for a sync client, abilities included, in few queries."""
+        return serializers.SyncItemSerializer(
             items,
             many=True,
             context={
@@ -222,24 +220,31 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
             .annotate_user_roles(user)
             .order_by("path")
         )
-        accesses = {}
-        for item_id, user_id in models.ItemAccess.objects.filter(
+        accesses, shared_by = {}, {}
+        for item_id, user_id, granter_id, granter_name in models.ItemAccess.objects.filter(
             db.Q(user=user) | db.Q(team__in=user.teams), item__in=roots
-        ).values_list("item_id", "user_id"):
-            # A direct access wins over a team access.
-            accesses[item_id] = "direct" if user_id else accesses.get(item_id, "team")
+        ).values_list("item_id", "user_id", "granted_by_id", "granted_by__full_name"):
+            # A direct access wins over a team access, and so does the person who granted it.
+            if user_id or item_id not in accesses:
+                accesses[item_id] = "direct" if user_id else "team"
+                shared_by[item_id] = (
+                    {"id": str(granter_id), "full_name": granter_name} if granter_id else None
+                )
         result = []
         for root in roots:
             role = root.get_role(user)
-            access = "owner" if role == models.RoleChoices.OWNER else accesses.get(root.pk, "link")
+            owned = role == models.RoleChoices.OWNER
             result.append(
                 {
                     "id": str(root.pk),
                     "title": root.title,
                     "type": root.type,
-                    "user_role": role or models.RoleChoices.READER,
-                    "owned": role == models.RoleChoices.OWNER,
-                    "access": access,
+                    "user_role": role
+                    or serializers.link_role(root)
+                    or models.RoleChoices.READER,
+                    "owned": owned,
+                    "access": "owner" if owned else accesses.get(root.pk, "link"),
+                    "shared_by": None if owned else shared_by.get(root.pk),
                 }
             )
         return result, root_paths

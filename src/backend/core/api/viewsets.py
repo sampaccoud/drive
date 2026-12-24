@@ -2899,7 +2899,7 @@ class ItemAccessViewSet(
                 }
             )
 
-        access = serializer.save(item_id=self.kwargs["resource_id"])
+        access = serializer.save(item_id=self.kwargs["resource_id"], granted_by=self.request.user)
         synchronize_descendants_accesses(self.item, access)
         if access.user:
             access.item.send_invitation_email(
