@@ -14,6 +14,7 @@ from lasuite.marketing.tasks import create_or_update_contact
 from lasuite.oidc_login.backends import (
     OIDCAuthenticationBackend as LaSuiteOIDCAuthenticationBackend,
 )
+from lasuite.oidc_resource_server.authentication import ResourceServerAuthentication
 from lasuite.oidc_resource_server.backend import (
     ResourceServerBackend as LaSuiteResourceServerBackend,
 )
@@ -132,3 +133,22 @@ class ResourceServerBackend(LaSuiteResourceServerBackend):
             cache.set(cache_key, user_info, timeout)
 
         return user_info
+
+
+class MediaTokenAuthentication(ResourceServerAuthentication):
+    """
+    Let a client of the external API read with its token the media it may read, as the web
+    application does with its session: media-auth answers the subrequest of the proxy of
+    /media/. Off unless the external API allows its media_auth action.
+    """
+
+    def authenticate(self, request):
+        """Authenticate the token only when the external API opens media_auth."""
+        items = settings.EXTERNAL_API.get("items", {})
+        if not (
+            settings.OIDC_RESOURCE_SERVER_ENABLED
+            and items.get("enabled", False)
+            and "media_auth" in items.get("actions", [])
+        ):
+            return None
+        return super().authenticate(request)

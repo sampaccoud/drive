@@ -39,6 +39,7 @@ and this project adheres to
 - ✨(backend) hash every blob by its 16 MiB blocks, computed without a read when S3 verified it
 - ✨(backend) give the content hash, version, parent and lock of items in the items API
 - ✨(backend) upload large files and versions in 16 MiB parts, checked by S3 part by part
+- ✨(backend) let media-auth accept the token of an external API client allowed media_auth
 
 ### Changed
 

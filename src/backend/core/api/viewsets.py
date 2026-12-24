@@ -55,6 +55,7 @@ from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework_api_key.permissions import HasAPIKey
 
 from core import enums, models
+from core.authentication.backends import MediaTokenAuthentication, SessionAuthentication
 from core.entitlements import get_entitlements_backend
 from core.services import (
     blob_sources,
@@ -2474,7 +2475,13 @@ class ItemViewSet(
             .first()
         )
 
-    @drf.decorators.action(detail=False, methods=["get"], url_path="media-auth")
+    @drf.decorators.action(
+        detail=False,
+        methods=["get"],
+        url_path="media-auth",
+        # A sync client follows the download redirect with its token, not a session.
+        authentication_classes=[SessionAuthentication, MediaTokenAuthentication],
+    )
     def media_auth(self, request, *args, **kwargs):
         """
         This view is used by an Nginx subrequest to control access to an item's
