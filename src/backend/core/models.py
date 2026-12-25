@@ -3087,3 +3087,45 @@ class Invitation(BaseModel):
             "partial_update": can_change,
             "retrieve": is_owner_or_admin,
         }
+
+
+class PresenceQuerySet(models.QuerySet):
+    """Presences that have not expired."""
+
+    def live(self):
+        """The presences not expired yet."""
+        return self.filter(expires_at__gt=timezone.now())
+
+
+class Presence(BaseModel):
+    """
+    An advisory lock "open on a computer": a desktop client sets it while a document is open
+    in an office suite on a PC (it sees the suite's lock file) and renews it every 5 minutes;
+    without renewal it expires after DESKTOP_PRESENCE_TTL seconds. It blocks nothing, and it is
+    no change of the item: it never bumps the item's sync position, so it stays out of the
+    sync change feed. One per item, user and device.
+    """
+
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="presences")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="presences")
+    # The token's session (`sid`): Keycloak's session, or the device Menshen names; else
+    # the thumbprint of the DPoP key the token is bound to.
+    device = models.CharField(_("device"), max_length=255)
+    expires_at = models.DateTimeField(_("expires at"))
+
+    objects = PresenceQuerySet.as_manager()
+
+    class Meta:
+        db_table = "drive_presence"
+        verbose_name = _("Presence on a computer")
+        verbose_name_plural = _("Presences on computers")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["item", "user", "device"],
+                name="unique_presence_item_user_device",
+                violation_error_message=_("A presence already exists for this item/user/device."),
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user!s} has item {self.item!s} open on {self.device}"

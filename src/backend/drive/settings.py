@@ -1660,6 +1660,11 @@ class Base(Configuration):
     DESKTOP_SOFTWARE_KEYS_ALLOWED = values.BooleanValue(
         True, environ_name="DESKTOP_SOFTWARE_KEYS_ALLOWED", environ_prefix=None
     )
+    # Seconds an advisory lock "open on a computer" lasts without renewal (clients renew every
+    # 5 minutes while the document is open).
+    DESKTOP_PRESENCE_TTL = values.PositiveIntegerValue(
+        900, environ_name="DESKTOP_PRESENCE_TTL", environ_prefix=None
+    )
     # "My devices" in Accounts; None when the instance has no device management.
     DEVICES_URL = values.Value(None, environ_name="DEVICES_URL", environ_prefix=None)
     # Where desktop clients find their update manifest (Tauri's `latest.json`): the project's

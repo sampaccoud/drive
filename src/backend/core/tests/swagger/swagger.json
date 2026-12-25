@@ -3403,6 +3403,10 @@
                         "readOnly": true,
                         "nullable": true,
                         "description": "Provenance of the item: a reserved drive_* value for internal operations, or the client_id of the resource server that created it."
+                    },
+                    "opened_on_computers": {
+                        "type": "string",
+                        "readOnly": true
                     }
                 },
                 "required": [
@@ -3433,6 +3437,7 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "opened_on_computers",
                     "parent_id",
                     "path",
                     "quota_excluded",

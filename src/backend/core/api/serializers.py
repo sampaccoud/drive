@@ -900,6 +900,8 @@ class SearchItemSerializer(ListItemSerializer):
 class ItemSerializer(ListItemSerializer):
     """Serialize items with all fields for display in detail views."""
 
+    opened_on_computers = serializers.SerializerMethodField(read_only=True)
+
     class Meta:
         model = models.Item
         fields = [
@@ -945,6 +947,7 @@ class ItemSerializer(ListItemSerializer):
             "is_wopi_supported",
             "quota_excluded",
             "source",
+            "opened_on_computers",
         ]
         read_only_fields = [
             "id",
@@ -984,6 +987,24 @@ class ItemSerializer(ListItemSerializer):
             "is_wopi_supported",
             "quota_excluded",
             "source",
+            "opened_on_computers",
+        ]
+
+    def get_opened_on_computers(self, item):
+        """
+        Who has the file open in an office suite on a computer (advisory locks of the desktop
+        client, not expired): the web says so before opening the online editor.
+        """
+        if item.type != models.ItemTypeChoices.FILE:
+            return []
+        presences = models.Presence.objects.live().filter(item=item).select_related("user")
+        return [
+            {
+                "user_id": str(presence.user_id),
+                "full_name": presence.user.full_name or presence.user.email,
+                "expires_at": presence.expires_at,
+            }
+            for presence in presences.order_by("created_at")
         ]
 
     def create(self, validated_data):

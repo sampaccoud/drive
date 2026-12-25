@@ -43,6 +43,7 @@ and this project adheres to
 - ✨(backend) add the sync API for desktop clients: sync/changes since a cursor and sync/tree of a root
 - ✨(backend) give the desktop client its settings, update manifest and signing key in config/
 - ✨(backend) answer the moved item to a move through the external API
+- ✨(backend) let the desktop client mark a file open on a computer, and ask before editing it online
 
 ### Changed
 

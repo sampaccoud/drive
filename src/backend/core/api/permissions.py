@@ -16,6 +16,9 @@ ACTION_FOR_METHOD_TO_PERMISSION = {
     "unlock": {"POST": "unlock"},
     "upload_challenge": {"POST": "upload_ended"},
     "upload_parts": {"GET": "upload_ended", "POST": "upload_ended"},
+    # Setting an advisory lock needs the right to change the file; clearing one does not: a
+    # user who became a reader still clears their own.
+    "presence": {"PUT": "update", "DELETE": "retrieve"},
 }
 
 

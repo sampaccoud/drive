@@ -791,6 +791,78 @@
                 }
             }
         },
+        "/external_api/v1.0/items/{id}/presence/": {
+            "put": {
+                "operationId": "items_presence_update",
+                "description": "The advisory lock \"open on a computer\" of this device (PUT sets or renews it, DELETE\nclears it): the desktop client sets it while an office suite has the file open. It\nblocks nothing and changes nothing of the item, so the sync change feed never sees it.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ItemRequest"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ItemRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Item"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "items_presence_destroy",
+                "description": "The advisory lock \"open on a computer\" of this device (PUT sets or renews it, DELETE\nclears it): the desktop client sets it while an office suite has the file open. It\nblocks nothing and changes nothing of the item, so the sync change feed never sees it.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
         "/external_api/v1.0/items/{id}/restore/": {
             "post": {
                 "operationId": "items_restore_create",
@@ -3368,6 +3440,10 @@
                         "readOnly": true,
                         "nullable": true,
                         "description": "Provenance of the item: a reserved drive_* value for internal operations, or the client_id of the resource server that created it."
+                    },
+                    "opened_on_computers": {
+                        "type": "string",
+                        "readOnly": true
                     }
                 },
                 "required": [
@@ -3398,6 +3474,7 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "opened_on_computers",
                     "parent_id",
                     "path",
                     "quota_excluded",

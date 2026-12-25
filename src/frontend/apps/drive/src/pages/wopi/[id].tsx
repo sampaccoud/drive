@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { useTranslation } from "react-i18next";
 import { FilePreviewType, Icon, Button } from "@gouvfr-lasuite/ui-components";
@@ -9,6 +9,7 @@ import { useItem } from "@/features/explorer/hooks/useQueries";
 import { useRefreshItemCache } from "@/features/explorer/hooks/useRefreshItems";
 import { itemToPreviewFile } from "@/features/explorer/utils/utils";
 import { WopiEditorFrame } from "@/features/wopi/WopiEditorFrame";
+import { useAuth } from "@/features/auth/Auth";
 
 export default function WopiPage() {
   const { t } = useTranslation();
@@ -17,6 +18,10 @@ export default function WopiPage() {
 
   const { data: item, isLoading, error } = useItem(itemId);
   const refreshItemCache = useRefreshItemCache();
+  const { user } = useAuth();
+  // Someone has the file open in an office suite on a computer (Drive Desktop): the editor
+  // opens only once the user confirms.
+  const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
     if (!item) return;
@@ -41,6 +46,27 @@ export default function WopiPage() {
       >
         <Button href="/" icon={<Icon name="home" />}>
           {t("403.button")}
+        </Button>
+      </GenericDisclaimer>
+    );
+  }
+
+  const elsewhere = (item.opened_on_computers ?? []).filter(
+    (presence) => presence.user_id !== user?.id,
+  );
+  if (elsewhere.length > 0 && !confirmed) {
+    return (
+      <GenericDisclaimer
+        message={`${t("opened_on_computer.title", {
+          names: elsewhere.map((presence) => presence.full_name).join(", "),
+        })}. ${t("opened_on_computer.description")}`}
+        imageSrc="/assets/403-background.png"
+      >
+        <Button onClick={() => setConfirmed(true)} icon={<Icon name="edit" />}>
+          {t("opened_on_computer.open_anyway")}
+        </Button>
+        <Button variant="secondary" onClick={() => router.back()}>
+          {t("opened_on_computer.back")}
         </Button>
       </GenericDisclaimer>
     );

@@ -199,6 +199,9 @@ class DPoPResourceServerAuthentication(ResourceServerAuthentication):
             raise exceptions.AuthenticationFailed("A DPoP-bound token needs its DPoP proof.")
         elif settings.EXTERNAL_API_DPOP == "required":
             raise exceptions.AuthenticationFailed("This API requires DPoP-bound tokens.")
+        # The device the token belongs to, for what is kept per device (advisory locks): its
+        # session (`sid`, Keycloak's session or the device Menshen names), else its DPoP key.
+        request.resource_server_device = user_info.get("sid") or jkt or ""
         return result
 
     def authenticate_header(self, request):

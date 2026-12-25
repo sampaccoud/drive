@@ -1,6 +1,12 @@
 {
   "en-us": {
     "translation": {
+      "opened_on_computer": {
+        "title": "Opened by {{names}} on their computer",
+        "description": "They are editing this file in an office suite on their computer with Drive Desktop. Changes made here at the same time may be overwritten when they save.",
+        "open_anyway": "Open anyway",
+        "back": "Go back"
+      },
       "entitlements": {
         "can_upload": {
           "cannot_upload": "You don't have the necessary rights to transfer files."
@@ -778,6 +784,12 @@
   },
   "fr-fr": {
     "translation": {
+      "opened_on_computer": {
+        "title": "Ouvert par {{names}} sur son ordinateur",
+        "description": "Ce fichier est en cours de modification dans une suite bureautique sur son ordinateur, avec Drive Desktop. Ce que vous changez ici en même temps peut être écrasé à son enregistrement.",
+        "open_anyway": "Ouvrir quand même",
+        "back": "Revenir"
+      },
       "entitlements": {
         "can_upload": {
           "cannot_upload": "Vous n'avez pas les droits nécessaires pour transférer des fichiers."
@@ -1555,6 +1567,12 @@
   },
   "nl-nl": {
     "translation": {
+      "opened_on_computer": {
+        "title": "Geopend door {{names}} op hun computer",
+        "description": "Dit bestand wordt op hun computer bewerkt in een kantoorpakket, met Drive Desktop. Wat u hier tegelijk wijzigt, kan bij hun opslaan worden overschreven.",
+        "open_anyway": "Toch openen",
+        "back": "Terug"
+      },
       "entitlements": {
         "can_upload": {
           "cannot_upload": "U heeft niet de benodigde rechten om bestanden te uploaden."

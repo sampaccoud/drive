@@ -2,11 +2,14 @@
 
 import base64
 import binascii
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import models as db
 from django.db.models.expressions import RawSQL
+from django.utils import timezone
 
+from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
@@ -108,6 +111,29 @@ class ResourceServerItemViewSet(ResourceServerRestrictionMixin, ItemViewSet):
         if "upload_challenge" not in self.resource_server_actions:
             return None
         return super()._create_upload_challenge(item)
+
+    @action(detail=True, methods=["put", "delete"], url_path="presence")
+    def presence(self, request, *args, **kwargs):
+        """
+        The advisory lock "open on a computer" of this device (PUT sets or renews it, DELETE
+        clears it): the desktop client sets it while an office suite has the file open. It
+        blocks nothing and changes nothing of the item, so the sync change feed never sees it.
+        """
+        item = self.get_object()
+        device = getattr(request, "resource_server_device", "") or ""
+        if request.method == "DELETE":
+            models.Presence.objects.filter(item=item, user=request.user, device=device).delete()
+            return Response(status=204)
+        expires_at = timezone.now() + timedelta(seconds=settings.DESKTOP_PRESENCE_TTL)
+        models.Presence.objects.update_or_create(
+            item=item,
+            user=request.user,
+            device=device,
+            defaults={"expires_at": expires_at},
+        )
+        return Response(
+            {"item_id": str(item.id), "device_id": device, "expires_at": expires_at.isoformat()}
+        )
 
     def _move_answer(self, item):
         """A client of the external API gets the moved item, as `retrieve` gives it."""

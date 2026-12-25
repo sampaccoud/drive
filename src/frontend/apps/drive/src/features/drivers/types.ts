@@ -85,6 +85,8 @@ export type Item = {
   updated_at: Date;
   description: string;
   is_wopi_supported?: boolean;
+  /** Who has the file open on a computer (Drive Desktop's advisory locks). */
+  opened_on_computers?: { user_id: string; full_name: string; expires_at: string }[];
   created_at: Date;
   is_favorite?: boolean;
   children?: Item[];

@@ -77,6 +77,7 @@ def test_api_items_retrieve_anonymous_public_standalone():
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -144,6 +145,7 @@ def test_api_items_retrieve_anonymous_public_parent():
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -258,6 +260,7 @@ def test_api_items_retrieve_authenticated_unrelated_public_or_authenticated(reac
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
     assert models.LinkTrace.objects.filter(item=item, user=user).exists() is True
 
@@ -331,6 +334,7 @@ def test_api_items_retrieve_authenticated_public_or_authenticated_parent(reach):
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -482,6 +486,7 @@ def test_api_items_retrieve_authenticated_related_direct():
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -559,6 +564,7 @@ def test_api_items_retrieve_authenticated_related_parent():
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -749,6 +755,7 @@ def test_api_items_retrieve_authenticated_related_team_members(teams, role, mock
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -834,6 +841,7 @@ def test_api_items_retrieve_authenticated_related_team_administrators(teams, rol
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -919,6 +927,7 @@ def test_api_items_retrieve_authenticated_related_team_owners(teams, mock_user_t
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -952,7 +961,7 @@ def test_api_items_retrieve_user_role(django_assert_num_queries):
     ancestors_roles = {access.role for access in accesses}
     expected_role = RoleChoices.max(*ancestors_roles)
 
-    with django_assert_num_queries(11):
+    with django_assert_num_queries(12):
         response = client.get(f"/api/v1.0/items/{item.id!s}/")
 
     assert response.status_code == 200
@@ -969,10 +978,11 @@ def test_api_items_retrieve_numqueries_with_link_trace(django_assert_num_queries
 
     item = factories.ItemFactory(users=[user], link_traces=[user], type=models.ItemTypeChoices.FILE)
 
-    with django_assert_num_queries(5):
+    # One of them: who has the file open on a computer (desktop client's advisory locks).
+    with django_assert_num_queries(6):
         response = client.get(f"/api/v1.0/items/{item.id!s}/")
 
-    with django_assert_num_queries(4):
+    with django_assert_num_queries(5):
         response = client.get(f"/api/v1.0/items/{item.id!s}/")
 
     assert response.status_code == 200
@@ -1348,6 +1358,7 @@ def test_api_items_retrieve_file_with_url_property(upload_state):
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -1431,6 +1442,7 @@ def test_api_items_retrieve_file_with_url_property_non_previewable(upload_state)
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -1506,6 +1518,7 @@ def test_api_items_retrieve_file_with_url_property_with_spaces():
         "parent_id": str(item.parent().id) if item.depth > 1 else None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
     }
 
 
@@ -1636,6 +1649,7 @@ def test_api_items_retrieve_file_analysing_not_creator():
         "parent_id": None,
         "is_locked": False,
         "source": None,
+        "opened_on_computers": [],
         "link_reach": "public",
         "link_role": item.link_role,
         "link_expires_at": None,
