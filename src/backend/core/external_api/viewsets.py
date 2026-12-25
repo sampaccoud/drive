@@ -7,11 +7,11 @@ from django.conf import settings
 from django.db import models as db
 from django.db.models.expressions import RawSQL
 
-from lasuite.oidc_resource_server.authentication import ResourceServerAuthentication
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from core import models
+from core.authentication.backends import DPoPResourceServerAuthentication
 from core.api import serializers, utils
 from core.api.permissions import (
     InvitationPermission,
@@ -44,6 +44,21 @@ def is_throttled_audience(audience):
     return not (config.get("settings") or {}).get("throttle_excluded")
 
 
+def get_audience_actions(audience, resource_name, actions):
+    """
+    Narrow the external API `actions` of a resource to those an audience may use: when its
+    EXTERNAL_API_AUD_SETTINGS entry lists `actions`, only the actions listed both there and
+    in EXTERNAL_API, and none for a resource it does not list. An audience without such a
+    list keeps every action EXTERNAL_API allows.
+    """
+    config = settings.EXTERNAL_API_AUD_SETTINGS.get(audience) or {}
+    allowed = config.get("actions")
+    if allowed is None:
+        return list(actions)
+    granted = set(allowed.get(resource_name) or [])
+    return [action for action in actions if action in granted]
+
+
 def get_audience_item_attributes(audience):
     """Return the attributes applied to the items created by an audience."""
     config = settings.EXTERNAL_API_AUD_SETTINGS.get(audience)
@@ -60,9 +75,16 @@ class ResourceServerRestrictionMixin:
     """
 
     def _get_resource_server_actions(self, resource_name):
-        """Get resource_server_actions from settings."""
+        """
+        The actions of a resource the external API opens (EXTERNAL_API), narrowed to those the
+        token's audience may use (EXTERNAL_API_AUD_SETTINGS), once the request is authenticated.
+        """
         external_api_config = settings.EXTERNAL_API.get(resource_name, {})
-        return list(external_api_config.get("actions", []))
+        actions = list(external_api_config.get("actions", []))
+        audience = getattr(getattr(self, "request", None), "resource_server_token_audience", None)
+        if audience is None:
+            return actions
+        return get_audience_actions(audience, resource_name, actions)
 
     def get_permissions(self):
         """Apply the resource server checks to every action, whatever its permission classes."""
@@ -72,7 +94,7 @@ class ResourceServerRestrictionMixin:
 class ResourceServerItemViewSet(ResourceServerRestrictionMixin, ItemViewSet):
     """Resource Server Viewset for the Drive app."""
 
-    authentication_classes = [ResourceServerAuthentication]
+    authentication_classes = [DPoPResourceServerAuthentication]
 
     permission_classes = [ItemPermission]
 
@@ -114,7 +136,7 @@ class ResourceServerItemViewSet(ResourceServerRestrictionMixin, ItemViewSet):
 class ResourceServerUserViewSet(ResourceServerRestrictionMixin, UserViewSet):
     """Resource Server Viewset for the Drive app."""
 
-    authentication_classes = [ResourceServerAuthentication]
+    authentication_classes = [DPoPResourceServerAuthentication]
 
     permission_classes = [IsSelf]
 
@@ -127,7 +149,7 @@ class ResourceServerUserViewSet(ResourceServerRestrictionMixin, UserViewSet):
 class ResourceServerItemAccessViewSet(ResourceServerRestrictionMixin, ItemAccessViewSet):
     """Resource Server Viewset for ItemAccess."""
 
-    authentication_classes = [ResourceServerAuthentication]
+    authentication_classes = [DPoPResourceServerAuthentication]
 
     permission_classes = [ItemAccessPermission]
 
@@ -140,7 +162,7 @@ class ResourceServerItemAccessViewSet(ResourceServerRestrictionMixin, ItemAccess
 class ResourceServerInvitationViewSet(ResourceServerRestrictionMixin, InvitationViewset):
     """Resource Server Viewset for Invitations."""
 
-    authentication_classes = [ResourceServerAuthentication]
+    authentication_classes = [DPoPResourceServerAuthentication]
 
     permission_classes = [InvitationPermission]
 
@@ -153,7 +175,7 @@ class ResourceServerInvitationViewSet(ResourceServerRestrictionMixin, Invitation
 class ResourceServerItemVersionViewSet(ResourceServerRestrictionMixin, ItemVersionViewSet):
     """Apply the external API configuration and the user's file permissions to versions."""
 
-    authentication_classes = [ResourceServerAuthentication]
+    authentication_classes = [DPoPResourceServerAuthentication]
 
     @property
     def resource_server_actions(self):

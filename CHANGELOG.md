@@ -62,6 +62,7 @@ and this project adheres to
 
 - 🔒️(backend) require blob change permission for shared antivirus verdicts
 - ⬆️(frontend) upgrade vite to 6.4.6 to fix CVE-2026-140097
+- 🔒️(backend) accept DPoP-bound tokens on the external API and narrow its actions per audience
 
 ## [v1.3.0] - 2026-12-14
 

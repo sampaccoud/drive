@@ -1616,6 +1616,18 @@ class Base(Configuration):
         None, environ_name="SYNC_CHANGELOG_PURGE_SCHEDULE", environ_prefix=None
     )
 
+    # DPoP (RFC 9449) on the external API: "off" (Bearer tokens only, as before), "allowed"
+    # (a DPoP-bound token must come with its proof, plain Bearer tokens still work) or
+    # "required" (every token must be DPoP-bound and come with its proof).
+    EXTERNAL_API_DPOP = values.Value(
+        "allowed", environ_name="EXTERNAL_API_DPOP", environ_prefix=None
+    )
+    # How long a DPoP proof is accepted after it was made, in seconds; its jti is kept twice
+    # as long to refuse a replay.
+    EXTERNAL_API_DPOP_PROOF_MAX_AGE = values.PositiveIntegerValue(
+        120, environ_name="EXTERNAL_API_DPOP_PROOF_MAX_AGE", environ_prefix=None
+    )
+
     # External API Configuration
     # Configure available routes and actions for external_api endpoints
     EXTERNAL_API = values.DictValue(
