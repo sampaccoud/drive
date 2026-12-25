@@ -45,6 +45,7 @@ and this project adheres to
 - ✨(backend) answer the moved item to a move through the external API
 - ✨(backend) let the desktop client mark a file open on a computer, and ask before editing it online
 - ✨(backend) push the changes of a sync client's scope on a server-sent events stream
+- ✨(wopi) set and release an item's WOPI lock from a management command
 
 ### Changed
 
