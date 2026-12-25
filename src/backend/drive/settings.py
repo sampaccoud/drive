@@ -1637,25 +1637,19 @@ class Base(Configuration):
     DESKTOP_AUTH_MODE = values.Value(
         "direct", environ_name="DESKTOP_AUTH_MODE", environ_prefix=None
     )
-    DESKTOP_CLIENT_ID = values.Value(
-        None, environ_name="DESKTOP_CLIENT_ID", environ_prefix=None
-    )
+    DESKTOP_CLIENT_ID = values.Value(None, environ_name="DESKTOP_CLIENT_ID", environ_prefix=None)
     # Default to the endpoints Drive itself uses at the identity provider.
     DESKTOP_AUTHORIZE_URL = values.Value(
         None, environ_name="DESKTOP_AUTHORIZE_URL", environ_prefix=None
     )
-    DESKTOP_TOKEN_URL = values.Value(
-        None, environ_name="DESKTOP_TOKEN_URL", environ_prefix=None
-    )
+    DESKTOP_TOKEN_URL = values.Value(None, environ_name="DESKTOP_TOKEN_URL", environ_prefix=None)
     # "all": every token bound to the device key; "refresh": only the refresh token.
     DESKTOP_DPOP = values.Value("all", environ_name="DESKTOP_DPOP", environ_prefix=None)
     DESKTOP_LOOPBACK_HOST = values.Value(
         "127.0.0.1", environ_name="DESKTOP_LOOPBACK_HOST", environ_prefix=None
     )
     # Older clients must update before syncing; empty for no minimum.
-    DESKTOP_MIN_VERSION = values.Value(
-        "", environ_name="DESKTOP_MIN_VERSION", environ_prefix=None
-    )
+    DESKTOP_MIN_VERSION = values.Value("", environ_name="DESKTOP_MIN_VERSION", environ_prefix=None)
     # Whether a device without a TPM or Secure Enclave may sign in with a software key.
     DESKTOP_SOFTWARE_KEYS_ALLOWED = values.BooleanValue(
         True, environ_name="DESKTOP_SOFTWARE_KEYS_ALLOWED", environ_prefix=None
@@ -1677,6 +1671,15 @@ class Base(Configuration):
     # client trusts its own.
     DESKTOP_UPDATE_PUBLIC_KEY = values.Value(
         "", environ_name="DESKTOP_UPDATE_PUBLIC_KEY", environ_prefix=None
+    )
+    # The longest a stream stays open, in seconds, even with a longer-lived token: the
+    # client reconnects, and the token and its scope are checked again.
+    SYNC_EVENTS_MAX_DURATION = values.PositiveIntegerValue(
+        3600, environ_name="SYNC_EVENTS_MAX_DURATION", environ_prefix=None
+    )
+    # The streams one user may hold in one process: the oldest is closed for a new one.
+    SYNC_EVENTS_MAX_PER_USER = values.PositiveIntegerValue(
+        20, environ_name="SYNC_EVENTS_MAX_PER_USER", environ_prefix=None
     )
 
     # External API Configuration
@@ -1701,7 +1704,7 @@ class Base(Configuration):
             },
             "sync": {
                 "enabled": False,
-                "actions": ["changes", "tree"],
+                "actions": ["changes", "tree", "events"],
             },
             "users": {
                 "enabled": True,

@@ -8,6 +8,7 @@ from lasuite.oidc_resource_server.urls import urlpatterns as oidc_resource_serve
 from rest_framework.routers import DefaultRouter
 
 from core.api import viewsets
+from core.external_api import events as external_api_events
 from core.external_api import viewsets as external_api_viewsets
 
 # - Main endpoints
@@ -95,6 +96,11 @@ if settings.OIDC_RESOURCE_SERVER_ENABLED:
                     {"get": "changes"}, detail=False
                 ),
                 name="resource_server_sync_changes",
+            ),
+            path(
+                "sync/events/",
+                external_api_events.sync_events_view,
+                name="resource_server_sync_events",
             ),
             path(
                 "sync/tree/<uuid:root_id>/",

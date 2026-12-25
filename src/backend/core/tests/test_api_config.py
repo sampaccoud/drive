@@ -237,6 +237,7 @@ def test_api_config_desktop():
         "DESKTOP_SOFTWARE_KEYS_ALLOWED": True,
         "DESKTOP_UPDATE_URL": None,
         "DESKTOP_UPDATE_PUBLIC_KEY": None,
+        "DESKTOP_SYNC_EVENTS": False,
     }
     assert content["DEVICES_URL"] is None
     assert content["UPLOAD_RULES"] == {
@@ -270,3 +271,11 @@ def test_api_config_desktop_update_public_key():
     """An organisation that signs its own releases gives its key with its manifest."""
     content = APIClient().get("/api/v1.0/config/").json()
     assert content["DESKTOP_UPDATE_PUBLIC_KEY"] == "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWdu"
+
+
+@override_settings(
+    EXTERNAL_API={"sync": {"enabled": True, "actions": ["changes", "tree", "events"]}}
+)
+def test_api_config_desktop_sync_events():
+    """The client opens the sync event stream only where the sync API opens it."""
+    assert APIClient().get("/api/v1.0/config/").json()["DESKTOP_SYNC_EVENTS"] is True

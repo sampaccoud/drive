@@ -57,7 +57,7 @@ EXTERNAL_API = {
 - `item_access`: Controls `/external_api/v1.0/items/{id}/accesses/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`
 - `item_invitation`: Controls `/external_api/v1.0/items/{id}/invitations/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`
 - [`item_version`](#file-versions) controls `/external_api/v1.0/items/{id}/versions/`.
-- [`sync`](#sync-api) controls `/external_api/v1.0/sync/changes/` and `/external_api/v1.0/sync/tree/{root_id}/`. Available actions: `changes`, `tree`
+- [`sync`](#sync-api) controls `/external_api/v1.0/sync/changes/`, `/external_api/v1.0/sync/tree/{root_id}/` and `/external_api/v1.0/sync/events/`. Available actions: `changes`, `tree`, `events`
 
 Each endpoint has `enabled` (boolean) and `actions` (list of allowed actions). Only actions explicitly listed are accessible.
 
@@ -118,6 +118,21 @@ The `sync` resource is disabled by default. It serves a sync client, such as the
 Both return items with the fields a sync client reads only: where the item sits (`parent_id`), its `content_hash` and `content_version`, `upload_state`, `is_locked`, the user's `user_role` and four `abilities` (`children_create`, `update`, `move`, `destroy`), and its `creator`. The item list fields for display (links, favorites, counts, URLs) are left out: a tree of many thousands of items is listed several times faster. Each root of `sync/changes` says how the user reaches it (`access`: `owner`, `direct`, `team`, `link`) and, for a share, who shared it (`shared_by`, from the access's `granted_by`; null for a link, an owned root, or an access granted before Drive recorded it).
 
 Schedule `purge_sync_change_log` (`SYNC_CHANGELOG_PURGE_SCHEDULE`, or a cron job) to delete the old entries of the change log.
+
+### Sync events
+
+`GET /external_api/v1.0/sync/events/` (action `events`) is a server-sent events stream that tells a sync client when to read `sync/changes`, instead of polling it: `retry: 5000` first, then `event: changed` (no data, the cursor stays the client's) at most every 2 seconds when something changed in the user's scope, and a `: keep-alive` comment every 25 seconds. It ends when the token expires, or after `SYNC_EVENTS_MAX_DURATION` seconds (default 3600), and the client opens it again. A user holds at most `SYNC_EVENTS_MAX_PER_USER` streams per process (default 20): the oldest is closed for a new one. `config/` gives `DESKTOP_SYNC_EVENTS: true` when the action is enabled.
+
+The signal comes from PostgreSQL alone: the change feed's triggers send `pg_notify` on the `drive_sync` channel, delivered when the transaction commits. The backend's uvicorn process holds the streams, thousands of them, with one database connection that listens whatever their number. Serve the path through the proxy without buffering and with a read timeout longer than the keep-alive:
+
+```nginx
+location = /external_api/v1.0/sync/events/ {
+    proxy_pass http://drive-backend:8000;
+    proxy_http_version 1.1;
+    proxy_buffering off;
+    proxy_read_timeout 3700s;
+}
+```
 
 ## Skip a file transfer with a proof of possession
 

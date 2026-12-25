@@ -3430,6 +3430,7 @@ class ConfigView(drf.views.APIView):
             """The extensions without their dot, lower case, as the client compares them."""
             return sorted({value.lower().lstrip(".") for value in values})
 
+        sync_config = settings.EXTERNAL_API.get("sync", {})
         return {
             "DESKTOP_ENABLED": settings.DESKTOP_ENABLED,
             "DESKTOP_AUTH_MODE": settings.DESKTOP_AUTH_MODE,
@@ -3441,6 +3442,10 @@ class ConfigView(drf.views.APIView):
             "DESKTOP_LOOPBACK_HOST": settings.DESKTOP_LOOPBACK_HOST,
             "DESKTOP_MIN_VERSION": settings.DESKTOP_MIN_VERSION,
             "DESKTOP_SOFTWARE_KEYS_ALLOWED": settings.DESKTOP_SOFTWARE_KEYS_ALLOWED,
+            # Whether the client may open the sync event stream (GET sync/events/).
+            "DESKTOP_SYNC_EVENTS": bool(
+                sync_config.get("enabled") and "events" in sync_config.get("actions", [])
+            ),
             "DEVICES_URL": settings.DEVICES_URL or None,
             "DESKTOP_UPDATE_URL": settings.DESKTOP_UPDATE_URL or None,
             "DESKTOP_UPDATE_PUBLIC_KEY": settings.DESKTOP_UPDATE_PUBLIC_KEY or None,

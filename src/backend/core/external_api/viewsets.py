@@ -3,6 +3,7 @@
 import base64
 import binascii
 from datetime import timedelta
+from types import SimpleNamespace
 
 from django.conf import settings
 from django.db import models as db
@@ -14,7 +15,6 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from core import models
-from core.authentication.backends import DPoPResourceServerAuthentication
 from core.api import serializers, utils
 from core.api.permissions import (
     InvitationPermission,
@@ -31,6 +31,7 @@ from core.api.viewsets import (
     ItemViewSet,
     UserViewSet,
 )
+from core.authentication.backends import DPoPResourceServerAuthentication
 from core.external_api.permissions import ResourceServerClientPermission
 from core.services import sync
 
@@ -262,11 +263,46 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
             },
         ).data
 
+    def _root_paths(self):
+        """Return the paths of the user's roots: the highest items of their scope."""
+        paths = list(self.get_queryset().order_by("path").values_list("path", flat=True))
+        return [str(path) for path in utils.filter_root_paths(paths, skip_sorting=True)]
+
+    @classmethod
+    def root_paths_of(cls, user):
+        """Return the paths of a user's roots, outside a request (the event streams)."""
+        view = cls(
+            request=SimpleNamespace(user=user),
+            detail=False,
+            action="events",
+            format_kwarg=None,
+            kwargs={},
+        )
+        return view._root_paths()
+
+    def perform_content_negotiation(self, request, force=False):
+        """The event stream's client accepts `text/event-stream`, not this opening's JSON."""
+        return super().perform_content_negotiation(request, force=force or self.action == "events")
+
+    def events(self, request, *args, **kwargs):
+        """
+        Open a sync event stream: authenticate the client and say what the stream watches.
+        Only the stream's view (core/external_api/events.py) calls it; its answer is never sent.
+        """
+        user = request.user
+        return Response(
+            {
+                "user": user,
+                "teams": list(user.teams),
+                "root_paths": self._root_paths(),
+                "exp": (request.auth or {}).get("exp"),
+            }
+        )
+
     def _roots(self):
         """Return the roots of the user, as the client lists them, and their paths."""
         user = self.request.user
-        paths = list(self.get_queryset().order_by("path").values_list("path", flat=True))
-        root_paths = [str(path) for path in utils.filter_root_paths(paths, skip_sorting=True)]
+        root_paths = self._root_paths()
         roots = list(
             models.Item.objects.filter(path__in=root_paths)
             .annotate_user_roles(user)
@@ -291,9 +327,7 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
                     "id": str(root.pk),
                     "title": root.title,
                     "type": root.type,
-                    "user_role": role
-                    or serializers.link_role(root)
-                    or models.RoleChoices.READER,
+                    "user_role": role or serializers.link_role(root) or models.RoleChoices.READER,
                     "owned": owned,
                     "access": "owner" if owned else accesses.get(root.pk, "link"),
                     "shared_by": None if owned else shared_by.get(root.pk),

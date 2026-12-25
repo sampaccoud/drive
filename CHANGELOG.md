@@ -44,6 +44,7 @@ and this project adheres to
 - ✨(backend) give the desktop client its settings, update manifest and signing key in config/
 - ✨(backend) answer the moved item to a move through the external API
 - ✨(backend) let the desktop client mark a file open on a computer, and ask before editing it online
+- ✨(backend) push the changes of a sync client's scope on a server-sent events stream
 
 ### Changed
 
