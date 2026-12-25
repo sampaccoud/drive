@@ -1527,6 +1527,10 @@ class ItemViewSet(
 
         posthog_capture("item_moved", user, {}, item=item)
 
+        return self._move_answer(item)
+
+    def _move_answer(self, item):
+        """The answer to a move: a message for the web."""
         return drf.response.Response(
             {"message": "item moved successfully."}, status=status.HTTP_200_OK
         )

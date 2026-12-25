@@ -42,6 +42,7 @@ and this project adheres to
 - ✨(backend) let media-auth accept the token of an external API client allowed media_auth
 - ✨(backend) add the sync API for desktop clients: sync/changes since a cursor and sync/tree of a root
 - ✨(backend) give the desktop client its settings, update manifest and signing key in config/
+- ✨(backend) answer the moved item to a move through the external API
 
 ### Changed
 

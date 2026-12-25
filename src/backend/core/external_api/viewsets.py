@@ -109,6 +109,10 @@ class ResourceServerItemViewSet(ResourceServerRestrictionMixin, ItemViewSet):
             return None
         return super()._create_upload_challenge(item)
 
+    def _move_answer(self, item):
+        """A client of the external API gets the moved item, as `retrieve` gives it."""
+        return self.retrieve(self.request, *self.args, **self.kwargs)
+
     def get_serializer_context(self):
         """A sync client needs content hashes: ask for those that are still missing."""
         return {**super().get_serializer_context(), "request_content_hashes": True}
