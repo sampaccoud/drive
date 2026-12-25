@@ -1628,6 +1628,52 @@ class Base(Configuration):
         120, environ_name="EXTERNAL_API_DPOP_PROOF_MAX_AGE", environ_prefix=None
     )
 
+    # Desktop client (Drive Desktop): the public settings it reads from config/.
+    DESKTOP_ENABLED = values.BooleanValue(
+        False, environ_name="DESKTOP_ENABLED", environ_prefix=None
+    )
+    # "direct": the client signs in at the identity provider itself (OIDC public client,
+    # PKCE, DPoP); "drive": through Drive (a separate La Suite workstream).
+    DESKTOP_AUTH_MODE = values.Value(
+        "direct", environ_name="DESKTOP_AUTH_MODE", environ_prefix=None
+    )
+    DESKTOP_CLIENT_ID = values.Value(
+        None, environ_name="DESKTOP_CLIENT_ID", environ_prefix=None
+    )
+    # Default to the endpoints Drive itself uses at the identity provider.
+    DESKTOP_AUTHORIZE_URL = values.Value(
+        None, environ_name="DESKTOP_AUTHORIZE_URL", environ_prefix=None
+    )
+    DESKTOP_TOKEN_URL = values.Value(
+        None, environ_name="DESKTOP_TOKEN_URL", environ_prefix=None
+    )
+    # "all": every token bound to the device key; "refresh": only the refresh token.
+    DESKTOP_DPOP = values.Value("all", environ_name="DESKTOP_DPOP", environ_prefix=None)
+    DESKTOP_LOOPBACK_HOST = values.Value(
+        "127.0.0.1", environ_name="DESKTOP_LOOPBACK_HOST", environ_prefix=None
+    )
+    # Older clients must update before syncing; empty for no minimum.
+    DESKTOP_MIN_VERSION = values.Value(
+        "", environ_name="DESKTOP_MIN_VERSION", environ_prefix=None
+    )
+    # Whether a device without a TPM or Secure Enclave may sign in with a software key.
+    DESKTOP_SOFTWARE_KEYS_ALLOWED = values.BooleanValue(
+        True, environ_name="DESKTOP_SOFTWARE_KEYS_ALLOWED", environ_prefix=None
+    )
+    # "My devices" in Accounts; None when the instance has no device management.
+    DEVICES_URL = values.Value(None, environ_name="DEVICES_URL", environ_prefix=None)
+    # Where desktop clients find their update manifest (Tauri's `latest.json`): the project's
+    # releases, or the instance's own server to hold back or pin a version; empty turns
+    # automatic updates off.
+    DESKTOP_UPDATE_URL = values.Value("", environ_name="DESKTOP_UPDATE_URL", environ_prefix=None)
+    # The public key its manifest is signed with (minisign, as `tauri signer generate` prints
+    # it). Only the clients built to trust their Drive's key use it; the others are locked to
+    # the key built into them, and check for no update when this one is another. Empty: every
+    # client trusts its own.
+    DESKTOP_UPDATE_PUBLIC_KEY = values.Value(
+        "", environ_name="DESKTOP_UPDATE_PUBLIC_KEY", environ_prefix=None
+    )
+
     # External API Configuration
     # Configure available routes and actions for external_api endpoints
     EXTERNAL_API = values.DictValue(

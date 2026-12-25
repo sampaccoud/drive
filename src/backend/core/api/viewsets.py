@@ -3412,8 +3412,47 @@ class ConfigView(drf.views.APIView):
                 dict_settings[setting] = getattr(settings, setting)
 
         dict_settings["theme_customization"] = self._load_theme_customization()
+        dict_settings.update(self._desktop_settings())
 
         return drf.response.Response(dict_settings)
+
+    @staticmethod
+    def _desktop_settings():
+        """The settings the desktop client reads (contract: DesktopConfig)."""
+        direct = settings.DESKTOP_AUTH_MODE == "direct"
+        mode = settings.RESTRICT_UPLOAD_FILE_TYPE
+
+        def extensions(values):
+            """The extensions without their dot, lower case, as the client compares them."""
+            return sorted({value.lower().lstrip(".") for value in values})
+
+        return {
+            "DESKTOP_ENABLED": settings.DESKTOP_ENABLED,
+            "DESKTOP_AUTH_MODE": settings.DESKTOP_AUTH_MODE,
+            "DESKTOP_CLIENT_ID": settings.DESKTOP_CLIENT_ID if direct else None,
+            "DESKTOP_AUTHORIZE_URL": settings.DESKTOP_AUTHORIZE_URL
+            or settings.OIDC_OP_AUTHORIZATION_ENDPOINT,
+            "DESKTOP_TOKEN_URL": settings.DESKTOP_TOKEN_URL or settings.OIDC_OP_TOKEN_ENDPOINT,
+            "DESKTOP_DPOP": settings.DESKTOP_DPOP,
+            "DESKTOP_LOOPBACK_HOST": settings.DESKTOP_LOOPBACK_HOST,
+            "DESKTOP_MIN_VERSION": settings.DESKTOP_MIN_VERSION,
+            "DESKTOP_SOFTWARE_KEYS_ALLOWED": settings.DESKTOP_SOFTWARE_KEYS_ALLOWED,
+            "DEVICES_URL": settings.DEVICES_URL or None,
+            "DESKTOP_UPDATE_URL": settings.DESKTOP_UPDATE_URL or None,
+            "DESKTOP_UPDATE_PUBLIC_KEY": settings.DESKTOP_UPDATE_PUBLIC_KEY or None,
+            "UPLOAD_RULES": {
+                "mode": str(mode),
+                "extensions_allowed": extensions(settings.FILE_EXTENSIONS_ALLOWED)
+                if mode == enums.UploadScreeningMode.ALLOWLIST
+                else [],
+                "extensions_denied": extensions(settings.FILE_EXTENSIONS_DENIED)
+                if mode == enums.UploadScreeningMode.DENYLIST
+                else [],
+                "max_size": settings.DATA_UPLOAD_MAX_MEMORY_SIZE,
+                "part_size_min": serializers.PART_SIZE,
+                "part_size_max": serializers.PART_SIZE,
+            },
+        }
 
     def _load_theme_customization(self):
         if not settings.THEME_CUSTOMIZATION_FILE_PATH:

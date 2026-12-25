@@ -41,6 +41,7 @@ and this project adheres to
 - ✨(backend) upload large files and versions in 16 MiB parts, checked by S3 part by part
 - ✨(backend) let media-auth accept the token of an external API client allowed media_auth
 - ✨(backend) add the sync API for desktop clients: sync/changes since a cursor and sync/tree of a root
+- ✨(backend) give the desktop client its settings, update manifest and signing key in config/
 
 ### Changed
 
