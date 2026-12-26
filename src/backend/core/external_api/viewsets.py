@@ -116,6 +116,10 @@ class ResourceServerItemViewSet(ResourceServerRestrictionMixin, ItemViewSet):
 
     permission_classes = [ItemPermission]
 
+    # A desktop client never trashes what the user deletes on the computer (it hides it
+    # there); it only trashes the conflict copies it made, which nobody needs to hear of.
+    trash_email = False
+
     @property
     def resource_server_actions(self):
         """Build resource_server_actions from settings."""

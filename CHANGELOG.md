@@ -48,6 +48,7 @@ and this project adheres to
 - ✨(wopi) set and release an item's WOPI lock from a management command
 - ✨(backend) let owners and administrators forbid desktop synchronization
 - ✨(frontend) forbid desktop synchronization from the share modal
+- ✨(backend) tell owners and administrators when an item goes to the trash
 
 ### Changed
 

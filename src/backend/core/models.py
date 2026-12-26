@@ -2054,13 +2054,14 @@ class Item(TreeModel, BaseModel):
         """Compute and return abilities for a given user on the item."""
         return get_permissions_backend().abilities(user, self)
 
-    def send_email(self, subject, emails, context=None, language=None):
+    def send_email(self, subject, emails, context=None, language=None, link=None):
         """Generate and send email from a template."""
         base_url = get_email_base_url()
         context = {
             **(context or {}),
             "item": self,
-            "link": (
+            "link": link
+            or (
                 f"{base_url}/explorer/items/files/{self.id}/"
                 if self.type == ItemTypeChoices.FILE
                 else f"{base_url}/explorer/items/{self.id}/"
@@ -2097,6 +2098,51 @@ class Item(TreeModel, BaseModel):
             )
 
         self.send_email(subject, [email], context, language)
+
+    def trash_recipients(self, user):
+        """
+        Who hears of `user` sending the item to the trash: its owners and administrators,
+        by a user access on the item or on a folder above it, `user` excepted. A team's
+        members are not known here.
+        """
+        return list(
+            User.objects.filter(
+                itemaccess__item__path__ancestors=self.path,
+                itemaccess__role__in=PRIVILEGED_ROLES,
+                is_active=True,
+            )
+            .exclude(pk=user.pk)
+            .distinct()
+        )
+
+    def send_trashed_email(self, user):
+        """
+        Tells the item's owners and administrators that `user` sent it to the trash, and
+        that they can restore it there (decided 26 December 2026, for the desktop clients'
+        four states: deleting is a deliberate action in Drive).
+        """
+        sender = user.full_name or user.email
+        days = settings.TRASHBIN_CUTOFF_DAYS
+        link = f"{get_email_base_url()}/explorer/trash"
+        for recipient in self.trash_recipients(user):
+            language = recipient.language or get_language()
+            with override(language):
+                context = {
+                    "title": _("An item you manage was moved to the trash."),
+                    "message": format_html(
+                        _(
+                            "{sender} moved <strong>{title}</strong> to the trash. You can "
+                            "restore it from the trash for {days} days."
+                        ),
+                        sender=sender,
+                        title=self.title,
+                        days=days,
+                    ),
+                }
+                subject = _("{name} moved an item to the trash: {title}").format(
+                    name=sender, title=self.title
+                )
+            self.send_email(subject, [recipient.email], context, language, link=link)
 
     def _trash_subtree(self, user):
         """Mark the descendants trashed, following restrictions to the folders the user owns."""

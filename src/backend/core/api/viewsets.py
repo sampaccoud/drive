@@ -450,6 +450,8 @@ class ItemViewSet(
     """
 
     metadata_class = ItemMetadata
+    # Owners and administrators hear of an item sent to the trash from the web app.
+    trash_email = True
     ordering = ["-updated_at"]
     ordering_fields = [
         "created_at",
@@ -856,6 +858,9 @@ class ItemViewSet(
         )
         instance.soft_delete(self.request.user)
         self._log_item_change(instance, "Moved to the trash.")
+        if self.trash_email:
+            user = self.request.user
+            transaction.on_commit(lambda: instance.send_trashed_email(user))
         posthog_capture(
             "item_deleted",
             self.request.user,
