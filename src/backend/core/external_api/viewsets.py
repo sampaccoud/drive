@@ -9,6 +9,7 @@ from django.conf import settings
 from django.db import models as db
 from django.db.models.expressions import RawSQL
 from django.utils import timezone
+from django.utils.functional import cached_property
 
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
@@ -29,11 +30,13 @@ from core.api.viewsets import (
     ItemCreateThrottleSustained,
     ItemVersionViewSet,
     ItemViewSet,
+    TitleConflict,
     UserViewSet,
 )
 from core.authentication.backends import DPoPResourceServerAuthentication
 from core.external_api.permissions import ResourceServerClientPermission
-from core.services import sync
+from core.services import sync, sync_forbidden
+from core.utils.item_title import title_taken
 
 # A page of the sync API: its size by default, and at most.
 SYNC_PAGE_SIZE = 500
@@ -72,6 +75,17 @@ def get_audience_item_attributes(audience):
     return dict(config.get("item_attributes") or {})
 
 
+def audience_syncs(audience):
+    """
+    Tell whether an audience may sync: the sync API is open, and to it. What is kept off
+    computers is then not for it.
+    """
+    config = settings.EXTERNAL_API.get("sync", {})
+    return config.get("enabled", False) and bool(
+        get_audience_actions(audience, "sync", config.get("actions", []))
+    )
+
+
 class ResourceServerRestrictionMixin:
     """
     Mixin for Resource Server Viewsets to provide shortcut to get
@@ -106,6 +120,26 @@ class ResourceServerItemViewSet(ResourceServerRestrictionMixin, ItemViewSet):
     def resource_server_actions(self):
         """Build resource_server_actions from settings."""
         return self._get_resource_server_actions("items")
+
+    def _syncs(self):
+        """Tell whether the client may sync."""
+        return audience_syncs(getattr(self.request, "resource_server_token_audience", None))
+
+    def get_object(self):
+        """Refuse a desktop client an item that may not be on a computer."""
+        item = super().get_object()
+        if self._syncs() and sync_forbidden.is_forbidden(item):
+            raise sync_forbidden.SyncForbidden()
+        return item
+
+    def _refuse_title_taken(self, siblings, title):
+        """Tell a desktop client when the title is taken by an item it cannot see."""
+        try:
+            super()._refuse_title_taken(siblings, title)
+        except TitleConflict as error:
+            if self._syncs() and not title_taken(siblings.filter(sync_forbidden=False), title):
+                raise sync_forbidden.HiddenTitleConflict() from error
+            raise
 
     def _create_upload_challenge(self, item):
         """Keep the signed PUT as the only option unless the server allows the answer."""
@@ -213,6 +247,15 @@ class ResourceServerItemVersionViewSet(ResourceServerRestrictionMixin, ItemVersi
         """Return the version actions that the operator enabled."""
         return self._get_resource_server_actions("item_version")
 
+    @cached_property
+    def item(self):
+        """Refuse a desktop client the versions of a file that may not be on a computer."""
+        item = super().item
+        audience = getattr(self.request, "resource_server_token_audience", None)
+        if audience_syncs(audience) and sync_forbidden.is_forbidden(item):
+            raise sync_forbidden.SyncForbidden()
+        return item
+
     def _can_cancel_upload(self, request):
         """Keep a denied client from cancelling the user's reservation."""
         return ResourceServerClientPermission().has_permission(request, self)
@@ -270,7 +313,10 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
 
     @classmethod
     def root_paths_of(cls, user):
-        """Return the paths of a user's roots, outside a request (the event streams)."""
+        """
+        Return the paths of a user's roots, outside a request (the event streams). Those kept
+        off computers are among them: their stream hears of it when they may be synced again.
+        """
         view = cls(
             request=SimpleNamespace(user=user),
             detail=False,
@@ -299,10 +345,9 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
             }
         )
 
-    def _roots(self):
-        """Return the roots of the user, as the client lists them, and their paths."""
+    def _roots(self, root_paths):
+        """Return the roots at these paths, as the client lists them."""
         user = self.request.user
-        root_paths = self._root_paths()
         roots = list(
             models.Item.objects.filter(path__in=root_paths)
             .annotate_user_roles(user)
@@ -333,7 +378,7 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
                     "shared_by": None if owned else shared_by.get(root.pk),
                 }
             )
-        return result, root_paths
+        return result
 
     def _ordered_changes(self, visible, changes):
         """Write the upserts and the other changes of a page, a parent before its children."""
@@ -353,7 +398,14 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
     def changes(self, request, *args, **kwargs):
         """The changes of the user's scope since the cursor, current states, parents first."""
         user = request.user
-        roots, root_paths = self._roots()
+        scope = sync.Scope.read(self._root_paths())
+        # Which roots, and which are kept off computers: the client knows why one is gone, and
+        # which folders take to the trash what it does not see.
+        roots = {
+            "roots": self._roots(scope.root_paths),
+            "forbidden_roots": [path.rpartition(".")[2] for path in scope.hidden_roots],
+            "holds_forbidden": scope.holding,
+        }
         raw_cursor = request.query_params.get("cursor")
         if not raw_cursor:
             start, _ = sync.horizon()
@@ -362,7 +414,7 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
                     "cursor": sync.Cursor(start).encode(),
                     "has_more": False,
                     "reset": True,
-                    "roots": roots,
+                    **roots,
                     "changes": [],
                 }
             )
@@ -372,10 +424,10 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
         if cursor.end is None:
             cursor = sync.Cursor(cursor.start, max(sync.horizon()[0], cursor.start))
         limit = self._limit()
-        rows = sync.candidates(user, root_paths, cursor, limit)
+        rows = sync.candidates(user, scope, cursor, limit)
         has_more = len(rows) > limit
         rows = rows[:limit]
-        visible, changes = sync.classify(user, root_paths, [row[0] for row in rows], cursor)
+        visible, changes = sync.classify(user, scope, [row[0] for row in rows], cursor)
 
         ordered = self._ordered_changes(visible, changes)
 
@@ -389,7 +441,7 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
                 "cursor": next_cursor.encode(),
                 "has_more": has_more,
                 "reset": False,
-                "roots": roots,
+                **roots,
                 "changes": ordered,
             }
         )
@@ -399,7 +451,11 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
         root = models.Item.objects.filter(
             pk=root_id, ancestors_deleted_at__isnull=True, hard_deleted_at__isnull=True
         ).first()
-        if root is None or not root.get_abilities(request.user).get("retrieve"):
+        if (
+            root is None
+            or not root.get_abilities(request.user).get("retrieve")
+            or sync_forbidden.is_forbidden(root)
+        ):
             raise NotFound()
         limit = self._limit()
         raw_cursor = request.query_params.get("cursor")
@@ -412,6 +468,14 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
         queryset = self._exclude_pending_items(
             self._filter_suspicious_items(queryset, request.user)
         )
+        if forbidden := sync_forbidden.forbidden_under([root.path]):
+            queryset = queryset.exclude(
+                RawSQL(
+                    '"drive_item"."path" <@ %s::ltree[]',
+                    (forbidden,),
+                    output_field=db.BooleanField(),
+                )
+            )
         if raw_cursor:
             try:
                 after = base64.urlsafe_b64decode(raw_cursor + "=" * (-len(raw_cursor) % 4))

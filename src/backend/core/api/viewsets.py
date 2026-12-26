@@ -75,6 +75,7 @@ from core.services.search_indexers import (
     get_file_indexer,
     get_visited_items_ids_of,
 )
+from core.services.sync_forbidden import is_forbidden as is_sync_forbidden
 from core.services.uploads import reserve_upload
 from core.storage.cache import invalidate_storage_used_cache
 from core.tasks.item import duplicate_file, process_item_purge, rename_file
@@ -2146,6 +2147,24 @@ class ItemViewSet(
 
         return drf.response.Response(serializer.data, status=drf.status.HTTP_200_OK)
 
+    @extend_schema(responses=serializers.SyncConfigurationSerializer)
+    @drf.decorators.action(detail=True, methods=["get", "put"], url_path="sync-configuration")
+    def sync_configuration(self, request, *args, **kwargs):
+        """
+        Tell or change whether this item, and what it contains, may be synced to computers, for
+        everyone. Forbidden, it leaves the computers that have it and stays in Drive on the web.
+        """
+        item = self.get_object()
+        if request.method == "PUT":
+            serializer = serializers.SyncConfigurationSerializer(item, data=request.data)
+            serializer.is_valid(raise_exception=True)
+            if serializer.validated_data["sync_forbidden"] != item.sync_forbidden:
+                item = serializer.save()
+                self._log_item_change(
+                    item, "Sync forbidden." if item.sync_forbidden else "Sync allowed."
+                )
+        return drf.response.Response(serializers.SyncConfigurationSerializer(item).data)
+
     @extend_schema(
         request=serializers.BatchShareSerializer,
         responses={
@@ -2510,6 +2529,10 @@ class ItemViewSet(
 
         if item.upload_state == models.ItemUploadStateChoices.PENDING:
             logger.debug("Item '%s' is not ready", item.id)
+            raise drf.exceptions.PermissionDenied()
+
+        if getattr(request, "resource_server_syncs", False) and is_sync_forbidden(item):
+            logger.debug("Item '%s' may not be on a computer", item.id)
             raise drf.exceptions.PermissionDenied()
 
         # An item gives access to its own blob, and to the blobs of its versions.

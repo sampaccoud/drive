@@ -65,3 +65,24 @@ def test_api_items_media_auth_token_not_allowed(user_token, user_specific_sub):
     response = _request(user_token, _file(user_specific_sub))
 
     assert response.status_code == 403
+
+
+@pytest.mark.usefixtures("resource_server_backend", "media_auth_allowed")
+@pytest.mark.parametrize("syncs,status", [(True, 403), (False, 200)])
+def test_api_items_media_auth_token_sync_forbidden(
+    settings, user_token, user_specific_sub, syncs, status
+):
+    """What is kept off computers is not downloaded by a client that syncs, nor its versions."""
+    if syncs:
+        settings.EXTERNAL_API = {
+            **settings.EXTERNAL_API,
+            "sync": {"enabled": True, "actions": ["changes"]},
+        }
+    folder = factories.ItemFactory(type=models.ItemTypeChoices.FOLDER, sync_forbidden=True)
+    file = factories.ItemFactory(
+        parent=folder,
+        type=models.ItemTypeChoices.FILE,
+        update_upload_state=models.ItemUploadStateChoices.READY,
+        users=[(user_specific_sub, "owner")],
+    )
+    assert _request(user_token, file).status_code == status

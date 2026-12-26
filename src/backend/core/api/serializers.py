@@ -21,7 +21,7 @@ from rest_framework import serializers
 from core import enums, models
 from core.api import utils
 from core.api.fields import SchemaField
-from core.services import blobs
+from core.services import blobs, sync_forbidden
 from core.storage import get_storage_compute_backend
 from wopi import utils as wopi_utils
 from wopi.services.lock import LockService
@@ -1388,6 +1388,28 @@ class LinkItemSerializer(serializers.ModelSerializer):
             instance.set_link_password(validated_data.pop("link_password"))
             password_fields = ["link_password"]
         return save_item_fields(instance, validated_data, *password_fields)
+
+
+class SyncConfigurationSerializer(serializers.ModelSerializer):
+    """Whether an item may be synced to computers, and what above it already forbids it."""
+
+    sync_forbidden = serializers.BooleanField(required=True)
+    forbidden_by = serializers.SerializerMethodField(
+        help_text="The closest item above this one that forbids syncing, or null."
+    )
+
+    class Meta:
+        model = models.Item
+        fields = ["sync_forbidden", "forbidden_by"]
+
+    def get_forbidden_by(self, item) -> dict | None:
+        """Return the item above that forbids syncing, for the user to go and change it."""
+        above = sync_forbidden.forbidding_item(item)
+        return {"id": str(above.pk), "title": above.title} if above is not None else None
+
+    def update(self, instance, validated_data):
+        """Write that field only."""
+        return save_item_fields(instance, validated_data)
 
 
 class LinkPasswordSerializer(serializers.Serializer):

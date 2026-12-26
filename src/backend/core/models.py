@@ -1492,6 +1492,15 @@ class Item(TreeModel, BaseModel):
             "or the client_id of the resource server that created it."
         ),
     )
+    sync_forbidden = models.BooleanField(
+        default=False,
+        # In the database too: a server not updated yet still creates items without it.
+        db_default=False,
+        help_text=_(
+            "Nobody may sync this item, or what it contains, to a computer. It stays in Drive "
+            "on the web."
+        ),
+    )
     sync_xid = models.BigIntegerField(
         null=True,
         blank=True,
@@ -1528,6 +1537,12 @@ class Item(TreeModel, BaseModel):
         ]
         indexes = [
             GistIndex(fields=["path"]),
+            # Finds the items kept off computers in the scope of a sync client.
+            GistIndex(
+                fields=["path"],
+                condition=models.Q(sync_forbidden=True),
+                name="item_sync_forbidden_path_idx",
+            ),
             # Finds the changes since a cursor of a sync client.
             models.Index(fields=["sync_xid"], name="drive_item_sync_xid_idx"),
             models.Index(NLevel(models.F("path")), name="drive_item_path_nlevel_idx"),
@@ -2592,6 +2607,7 @@ class ItemChangeLog(models.Model):
         ACCESS_REMOVED = "access_removed", _("Access removed")
         LINK_ADDED = "link_added", _("Link opened")
         LINK_REMOVED = "link_removed", _("Link forgotten")
+        SYNC_CHANGED = "sync_changed", _("Sync allowed or forbidden")
 
     id = models.BigAutoField(primary_key=True)
     sync_xid = models.BigIntegerField(

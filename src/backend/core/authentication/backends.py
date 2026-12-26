@@ -240,12 +240,14 @@ class MediaTokenAuthentication(DPoPResourceServerAuthentication):
             # The audience of the token may be narrowed to fewer actions than media_auth.
             # Imported here: the external API's views import this module.
             from core.external_api.viewsets import (  # pylint: disable=import-outside-toplevel
+                audience_syncs,
                 get_audience_actions,
             )
 
             audience = getattr(request, "resource_server_token_audience", None)
             if "media_auth" not in get_audience_actions(audience, "items", ["media_auth"]):
                 raise exceptions.AuthenticationFailed("This client may not read media.")
+            request.resource_server_syncs = audience_syncs(audience)
         return result
 
     def proof_target(self, request):

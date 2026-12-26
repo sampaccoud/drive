@@ -112,7 +112,7 @@ Enable `upload_parts` in `items` for new files, and in `item_version` for versio
 
 The `sync` resource is disabled by default. It serves a sync client, such as the desktop application:
 
-- `GET /external_api/v1.0/sync/changes/?cursor=…&limit=…` gives the changes of the user's scope since the cursor: the current state of each changed item, or the reason it left (`trashed`, `purged`, `moved_out`, `access_lost`, `blocked`), and the user's roots. Without a cursor, it gives the roots and a cursor to start from. A cursor older than `SYNC_CHANGELOG_RETENTION_DAYS` gets `410 cursor_expired`.
+- `GET /external_api/v1.0/sync/changes/?cursor=…&limit=…` gives the changes of the user's scope since the cursor: the current state of each changed item, or the reason it left (`trashed`, `purged`, `moved_out`, `access_lost`, `blocked`, `sync_forbidden`), and the user's roots. Without a cursor, it gives the roots and a cursor to start from. A cursor older than `SYNC_CHANGELOG_RETENTION_DAYS` gets `410 cursor_expired`.
 - `GET /external_api/v1.0/sync/tree/{root_id}/?cursor=…&limit=…` lists every item under a root, flat, ordered by path, by pages of up to 1000 items. Its first page gives the cursor to follow the changes from.
 
 Both return items with the fields a sync client reads only: where the item sits (`parent_id`), its `content_hash` and `content_version`, `upload_state`, `is_locked`, the user's `user_role` and four `abilities` (`children_create`, `update`, `move`, `destroy`), and its `creator`. The item list fields for display (links, favorites, counts, URLs) are left out: a tree of many thousands of items is listed several times faster. Each root of `sync/changes` says how the user reaches it (`access`: `owner`, `direct`, `team`, `link`) and, for a share, who shared it (`shared_by`, from the access's `granted_by`; null for a link, an owned root, or an access granted before Drive recorded it).
@@ -133,6 +133,19 @@ location = /external_api/v1.0/sync/events/ {
     proxy_read_timeout 3700s;
 }
 ```
+
+### Forbidden desktop synchronization
+
+An owner or an administrator can forbid the desktop synchronization of an item and of what it contains (share modal, `PUT /api/v1.0/items/{id}/sync-configuration/`): it stays in Drive on the web, for the same people. The option exists on instances with desktop clients only (`DESKTOP_ENABLED`); elsewhere the ability `sync_configuration` is false, even for owners.
+
+A client whose audience may use the `sync` resource never sees such an item, whatever the user's role:
+
+- `sync/changes` tells it that the item left, with the reason `sync_forbidden`, and lists the user's roots concerned in `forbidden_roots`; `sync/tree` leaves it out. Allowed again, it comes back in the feed.
+- The `items` and `item_version` routes and the media answer `403 sync_forbidden`.
+- It follows the folder it is in: who may delete or move that folder does, as on the web. `sync/changes` names the folders that contain such an item in `holds_forbidden`, for the client to say that it went to the trash too.
+- A title taken by such an item answers `409 title_conflict_hidden` instead of `title_conflict`, with `on_conflict=fail`.
+
+A restricted folder follows the folder it is placed in. Audiences that may not sync are not concerned: narrow the `sync` resource to the desktop client with [`EXTERNAL_API_AUD_SETTINGS`](#customise-the-external-api-per-audience), or the other clients of the external API do not see these items either.
 
 ## Skip a file transfer with a proof of possession
 

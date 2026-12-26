@@ -175,6 +175,10 @@ class ItemAbilities:  # pylint: disable=too-many-public-methods,too-many-instanc
             and bool(settings.WOPI_ONLYOFFICE_CONVERT_JWT_SECRET)
         )
 
+    def can_configure_sync(self) -> bool:
+        """Return whether the user can keep the item off computers, where some sync at all."""
+        return settings.DESKTOP_ENABLED and self.can_manage()
+
     def can_restrict(self) -> bool:
         """Return whether the user can toggle restriction on the folder."""
         # A restricted folder lives at the tree root: deactivation must stay
@@ -232,6 +236,7 @@ class ItemAbilities:  # pylint: disable=too-many-public-methods,too-many-instanc
             "link_configuration": self.can_manage(),
             "invite_owner": self.can_invite_owner(),
             "link_select_options": self.link_select_options(),
+            "sync_configuration": self.can_configure_sync(),
             "move": self.can_move(),
             "unlock": self.can_unlock(),
             "restrict": self.can_restrict(),
