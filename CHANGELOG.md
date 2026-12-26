@@ -47,6 +47,7 @@ and this project adheres to
 - ✨(backend) push the changes of a sync client's scope on a server-sent events stream
 - ✨(wopi) set and release an item's WOPI lock from a management command
 - ✨(backend) let owners and administrators forbid desktop synchronization
+- ✨(frontend) forbid desktop synchronization from the share modal
 
 ### Changed
 

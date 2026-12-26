@@ -162,6 +162,20 @@ export const useMutationUpdateLinkConfiguration = () => {
   });
 };
 
+export const useMutationUpdateSyncConfiguration = () => {
+  const driver = getDriver();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (
+      ...payload: Parameters<typeof driver.updateSyncConfiguration>
+    ) => driver.updateSyncConfiguration(...payload),
+    onSuccess: (configuration, { itemId }) => {
+      queryClient.setQueryData(["itemSyncConfiguration", itemId], configuration);
+    },
+  });
+};
+
 export const useMutationUpdateRestriction = (
   onRestrictionUpdated?: (item: Item) => void | Promise<void>,
 ) => {

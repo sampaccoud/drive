@@ -1,7 +1,7 @@
 import { APIError } from "@/features/api/APIError";
 import { getDriver } from "@/features/config/Config";
 import { ItemFilters } from "@/features/drivers/Driver";
-import { Item } from "@/features/drivers/types";
+import { Item, SyncConfiguration } from "@/features/drivers/types";
 import { HookUseQueryOptions } from "@/utils/useQueries";
 import {
   useInfiniteQuery,
@@ -59,6 +59,19 @@ export const useItems = () => {
 export const getRootItems = async (filters?: ItemFilters) => {
   const result = await getDriver().getItems(filters);
   return result.children;
+};
+
+export const useItemSyncConfiguration = (
+  itemId: string,
+  options?: { enabled?: boolean },
+) => {
+  return useQuery<SyncConfiguration, APIError>({
+    queryKey: ["itemSyncConfiguration", itemId],
+    queryFn: () => getDriver().getSyncConfiguration(itemId),
+    // An item above may have changed since.
+    refetchOnMount: "always",
+    ...options,
+  });
 };
 
 export const useItem = (

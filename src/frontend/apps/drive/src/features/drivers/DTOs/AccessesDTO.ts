@@ -26,6 +26,11 @@ export type DTOBatchShare = {
   }[];
 };
 
+export type DTOUpdateSyncConfiguration = {
+  itemId: string;
+  sync_forbidden: boolean;
+};
+
 export type DTOUpdateLinkConfiguration = {
   itemId: string;
   link_reach: LinkReach;

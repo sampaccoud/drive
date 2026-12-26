@@ -48,6 +48,7 @@ import {
   getLinkExpirationReset,
 } from "@/features/explorer/utils/linkExpiration";
 import posthog from "posthog-js";
+import { ShareModalMembersTitle, ShareModalSyncStatus } from "./ShareModalSync";
 
 type WorkspaceShareModalProps = {
   isOpen: boolean;
@@ -389,6 +390,9 @@ export const ItemShareModal = ({
           updateRestriction.mutate({ id: itemId, is_restricted: false })
         }
         accesses={accessesData}
+        membersTitle={(members) => (
+          <ShareModalMembersTitle item={item} count={members.length} />
+        )}
         invitations={invitationsData}
         invitationRoles={rolesOptions}
         onDeleteAccess={(access) =>
@@ -513,6 +517,7 @@ export const ItemShareModal = ({
         }}
         outsideSearchContent={
           <>
+            <ShareModalSyncStatus item={item} />
             <ShareModalCopyLinkFooter
               onCopyLink={() => {
                 if (item?.type === ItemType.FILE) {

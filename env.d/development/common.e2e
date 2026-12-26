@@ -8,3 +8,5 @@ ALLOW_SHARE_IMPORT_FILE=True
 # Exercise real quota admission, including upload reservations.
 ENTITLEMENTS_BACKEND=core.entitlements.backends.local.LocalEntitlementsBackend
 ENTITLEMENTS_BACKEND_PARAMETERS={"default_storage_limit": 10737418240}
+# Offer to keep an item off computers in the share modal, tested by share-sync.spec.ts
+DESKTOP_ENABLED=True

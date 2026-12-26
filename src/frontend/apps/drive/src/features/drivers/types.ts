@@ -116,6 +116,7 @@ export type Item = {
     favorite: boolean;
     invite_owner: boolean;
     link_configuration: boolean;
+    sync_configuration?: boolean;
     media_auth: boolean;
     move: boolean;
     link_select_options: Record<LinkReach, LinkRole[] | null>;
@@ -134,6 +135,12 @@ export type Item = {
   policy?: string;
   // The range of the content that the client can prove it has, to skip the upload.
   upload_challenge?: { offset: number; length: number } | null;
+};
+
+/** Whether an item may be synced to computers, and the item above that forbids it. */
+export type SyncConfiguration = {
+  sync_forbidden: boolean;
+  forbidden_by: { id: string; title: string } | null;
 };
 
 export type VersionUploadPolicy = {

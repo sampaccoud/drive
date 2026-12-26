@@ -640,6 +640,20 @@
                 "confirmation": "Everyone with access to the parent folder will have access.",
                 "details": "People added directly will keep their access."
               }
+            },
+            "sync": {
+              "more": "More options",
+              "forbid": "Forbid desktop synchronization",
+              "allow": "Allow desktop synchronization",
+              "forbidden": "Desktop synchronization is forbidden.",
+              "forbidden_by": "Desktop synchronization is forbidden by the folder “{{title}}”.",
+              "confirm": {
+                "title": "Forbid desktop synchronization?",
+                "computers": "“{{title}}” will be removed from the computers of everyone who synchronizes it with the Drive Desktop app, including yours. It stays in Drive on the web, with the same people.",
+                "pending": "Changes not sent yet are kept on the computer, in “Drive (recovered)”.",
+                "cancel": "Cancel",
+                "submit": "Forbid"
+              }
             }
           },
           "rename": {
@@ -1423,6 +1437,20 @@
                 "confirmation": "Toutes les personnes accédant au dossier parent y auront accès.",
                 "details": "Les personnes ajoutées directement conserveront leur accès."
               }
+            },
+            "sync": {
+              "more": "Plus d'options",
+              "forbid": "Interdire la synchronisation sur ordinateur",
+              "allow": "Autoriser la synchronisation sur ordinateur",
+              "forbidden": "La synchronisation sur ordinateur est interdite.",
+              "forbidden_by": "La synchronisation sur ordinateur est interdite par le dossier « {{title}} ».",
+              "confirm": {
+                "title": "Interdire la synchronisation sur ordinateur ?",
+                "computers": "« {{title}} » sera retiré des ordinateurs de toutes les personnes qui le synchronisent avec l'application Drive Desktop, y compris le vôtre. Il reste dans Drive sur le web, avec les mêmes personnes.",
+                "pending": "Les modifications pas encore envoyées sont conservées sur l'ordinateur, dans « Drive (recovered) ».",
+                "cancel": "Annuler",
+                "submit": "Interdire"
+              }
             }
           },
           "rename": {
@@ -2205,6 +2233,20 @@
                 "description": "Iedereen met toegang tot de bovenliggende map krijgt toegang",
                 "confirmation": "Iedereen met toegang tot de bovenliggende map krijgt toegang.",
                 "details": "Rechtstreeks toegevoegde personen behouden hun toegang."
+              }
+            },
+            "sync": {
+              "more": "Meer opties",
+              "forbid": "Desktopsynchronisatie verbieden",
+              "allow": "Desktopsynchronisatie toestaan",
+              "forbidden": "Desktopsynchronisatie is verboden.",
+              "forbidden_by": "Desktopsynchronisatie is verboden door de map “{{title}}”.",
+              "confirm": {
+                "title": "Desktopsynchronisatie verbieden?",
+                "computers": "“{{title}}” wordt verwijderd van de computers van iedereen die dit met de Drive Desktop-app synchroniseert, ook van die van u. Het blijft in Drive op het web, met dezelfde personen.",
+                "pending": "Wijzigingen die nog niet zijn verzonden, blijven op de computer bewaard, in “Drive (recovered)”.",
+                "cancel": "Annuleren",
+                "submit": "Verbieden"
               }
             }
           },

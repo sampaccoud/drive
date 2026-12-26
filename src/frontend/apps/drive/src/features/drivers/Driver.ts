@@ -5,6 +5,7 @@ import {
   DTODeleteAccess,
   DTOUpdateAccess,
   DTOUpdateLinkConfiguration,
+  DTOUpdateSyncConfiguration,
 } from "./DTOs/AccessesDTO";
 import {
   DTOCreateInvitation,
@@ -24,6 +25,7 @@ import {
   UserLight,
   WopiInfo,
   WorkspaceType,
+  SyncConfiguration,
 } from "./types";
 
 export enum ItemFiltersScope {
@@ -158,6 +160,10 @@ export abstract class Driver {
   abstract updateLinkConfiguration(
     payload: DTOUpdateLinkConfiguration,
   ): Promise<void>;
+  abstract getSyncConfiguration(itemId: string): Promise<SyncConfiguration>;
+  abstract updateSyncConfiguration(
+    payload: DTOUpdateSyncConfiguration,
+  ): Promise<SyncConfiguration>;
   abstract deleteAccess(payload: DTODeleteAccess): Promise<void>;
   // Invitations
   abstract getItemInvitations(itemId: string): Promise<APIList<Invitation>>;
