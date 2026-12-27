@@ -793,6 +793,23 @@
         "title": "User reconciliation",
         "success": "Your email address has been confirmed. To complete the merge of your accounts, please click the confirmation links sent to all the addresses you provided.",
         "error": "An error occurred during email validation."
+      },
+      "devices": {
+        "title": "My devices",
+        "intro": "The computers where Drive Desktop is signed in with your account. Drive never knows a computer's name: each one shows as its system and an id, which Drive Desktop shows too, in its account page.",
+        "empty": "Drive Desktop is not signed in on any computer.",
+        "device": "Device",
+        "version": "Version",
+        "last_sync": "Last sync",
+        "never": "Never",
+        "silent": "Has not synced for more than 7 days: the files changed there since are not on Drive.",
+        "local_only_one": "1 file is on that computer only.",
+        "local_only_other": "{{count}} files are on that computer only.",
+        "remove": "Remove",
+        "remove_title": "Remove this device?",
+        "remove_content": "Drive Desktop on {{label}} will be signed out. The files on that computer stay there.",
+        "cancel": "Cancel",
+        "menu": "My devices"
       }
     }
   },
@@ -1590,6 +1607,23 @@
         "title": "Réconciliation de comptes",
         "success": "Votre adresse e-mail a été confirmée. Pour finaliser la fusion de vos comptes, cliquez sur les liens de confirmation envoyés à toutes les adresses que vous avez fournies.",
         "error": "Une erreur s'est produite lors de la validation de l'e-mail."
+      },
+      "devices": {
+        "title": "Mes appareils",
+        "intro": "Les ordinateurs où Drive Desktop est connecté avec votre compte. Drive ne connaît jamais le nom d'un ordinateur : chacun s'affiche par son système et un identifiant, que Drive Desktop montre aussi dans la page de son compte.",
+        "empty": "Drive Desktop n'est connecté sur aucun ordinateur.",
+        "device": "Appareil",
+        "version": "Version",
+        "last_sync": "Dernière synchro",
+        "never": "Jamais",
+        "silent": "Pas de synchro depuis plus de 7 jours : les fichiers modifiés depuis sur cet ordinateur ne sont pas sur Drive.",
+        "local_only_one": "1 fichier n'est que sur cet ordinateur.",
+        "local_only_other": "{{count}} fichiers ne sont que sur cet ordinateur.",
+        "remove": "Retirer",
+        "remove_title": "Retirer cet appareil ?",
+        "remove_content": "Drive Desktop sur {{label}} sera déconnecté. Les fichiers de cet ordinateur y restent.",
+        "cancel": "Annuler",
+        "menu": "Mes appareils"
       }
     }
   },
@@ -2387,6 +2421,23 @@
         "title": "Accountreconciliatie",
         "success": "Uw e-mailadres is bevestigd. Klik op de bevestigingslinks die naar alle door u opgegeven adressen zijn verzonden om het samenvoegen van uw accounts te voltooien.",
         "error": "Er is een fout opgetreden tijdens de e-mailvalidatie."
+      },
+      "devices": {
+        "title": "Mijn apparaten",
+        "intro": "De computers waarop Drive Desktop met uw account is aangemeld. Drive kent nooit de naam van een computer: elke computer wordt getoond met zijn systeem en een id, die Drive Desktop ook toont op de pagina van het account.",
+        "empty": "Drive Desktop is op geen enkele computer aangemeld.",
+        "device": "Apparaat",
+        "version": "Versie",
+        "last_sync": "Laatste synchronisatie",
+        "never": "Nooit",
+        "silent": "Al meer dan 7 dagen niet gesynchroniseerd: de bestanden die daar sindsdien zijn gewijzigd, staan niet op Drive.",
+        "local_only_one": "1 bestand staat alleen op die computer.",
+        "local_only_other": "{{count}} bestanden staan alleen op die computer.",
+        "remove": "Verwijderen",
+        "remove_title": "Dit apparaat verwijderen?",
+        "remove_content": "Drive Desktop op {{label}} wordt afgemeld. De bestanden op die computer blijven daar.",
+        "cancel": "Annuleren",
+        "menu": "Mijn apparaten"
       }
     }
   }

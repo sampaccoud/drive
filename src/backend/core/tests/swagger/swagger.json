@@ -40,6 +40,54 @@
                 }
             }
         },
+        "/api/v1.0/devices/": {
+            "get": {
+                "operationId": "devices_list",
+                "description": "\"My devices\" (sprint 6, T094): the user's desktop apps, newest seen first. Removing one\nrefuses its key: the app signs out, its files stay on the computer; it is no longer listed,\nand no email is sent about it.",
+                "tags": [
+                    "devices"
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Device"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1.0/devices/{id}/": {
+            "delete": {
+                "operationId": "devices_destroy",
+                "description": "\"My devices\" (sprint 6, T094): the user's desktop apps, newest seen first. Removing one\nrefuses its key: the app signs out, its files stay on the computer; it is no longer listed,\nand no email is sent about it.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
         "/api/v1.0/entitlements/": {
             "get": {
                 "operationId": "entitlements_retrieve",
@@ -3131,6 +3179,70 @@
                         "description": "Ask for a multipart upload of a file of more than one part, in parts of 16777216 bytes (the block size of the content hash): the upload hash is then the content hash. Without it, a single signed PUT."
                     }
                 }
+            },
+            "Device": {
+                "type": "object",
+                "description": "A device of the user, as \"My devices\" shows it.",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true,
+                        "description": "primary key for the record as UUID"
+                    },
+                    "device_id": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "label": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "system": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "system_version": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "app_version": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "last_sync": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "sync_state": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "local_only": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "title": "Files on the computer only"
+                    },
+                    "last_seen": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "app_version",
+                    "device_id",
+                    "id",
+                    "label",
+                    "last_seen",
+                    "last_sync",
+                    "local_only",
+                    "sync_state",
+                    "system",
+                    "system_version"
+                ]
             },
             "Error429": {
                 "type": "object",

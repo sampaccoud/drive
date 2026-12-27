@@ -239,7 +239,7 @@ def test_api_config_desktop():
         "DESKTOP_UPDATE_PUBLIC_KEY": None,
         "DESKTOP_SYNC_EVENTS": False,
     }
-    assert content["DEVICES_URL"] is None
+    assert content["DEVICES_URL"] == "http://testserver/devices", "Drive's own My devices"
     assert content["UPLOAD_RULES"] == {
         "mode": "denylist",
         "extensions_allowed": [],

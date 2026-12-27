@@ -50,6 +50,7 @@ and this project adheres to
 - ✨(frontend) forbid desktop synchronization from the share modal
 - ✨(backend) tell owners and administrators when an item goes to the trash
 - ✨(backend) manage the desktop devices and releases, and email about silent computers
+- ✨(frontend) show the user their computers in My devices
 
 ### Changed
 

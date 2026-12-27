@@ -236,6 +236,10 @@ export interface ThemeCustomization {
 }
 
 export type ApiConfig = {
+  /** Drive Desktop may sign in to this Drive. */
+  DESKTOP_ENABLED?: boolean;
+  /** "My devices": Drive's own page (/devices) or another one. */
+  DEVICES_URL?: string | null;
   ALLOW_SHARE_IMPORT_FILE?: boolean;
   AWS_S3_UPLOAD_ACL?: string;
   BLOB_STORAGE_ENABLED?: boolean;
