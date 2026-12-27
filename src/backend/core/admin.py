@@ -41,6 +41,7 @@ from lasuite.malware_detection.admin import MalwareDetectionAdmin as BaseMalware
 from lasuite.malware_detection.models import MalwareDetection
 
 from core import models
+from core import admin_desktop  # noqa: F401  pylint: disable=unused-import
 from core.admin_storage import BlobAdmin, StorageAdmin
 from core.entitlements import get_entitlements_backend
 from core.services import blob_migration, blobs, item_analyses, version_downloads

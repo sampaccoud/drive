@@ -1665,6 +1665,35 @@ class Base(Configuration):
     # releases, or the instance's own server to hold back or pin a version; empty turns
     # automatic updates off.
     DESKTOP_UPDATE_URL = values.Value("", environ_name="DESKTOP_UPDATE_URL", environ_prefix=None)
+    # Releases run from this Drive (sprint 6): it serves `desktop/latest.json`, the newest
+    # release an administrator approved, and DESKTOP_UPDATE_URL points to it unless set.
+    DESKTOP_RELEASES_MANAGED = values.BooleanValue(
+        False, environ_name="DESKTOP_RELEASES_MANAGED", environ_prefix=None
+    )
+    # The publisher's manifest the releases come from (Workspace Commons' or the
+    # organisation's own), read by `fetch_desktop_releases`.
+    DESKTOP_RELEASES_SOURCE_URL = values.Value(
+        "", environ_name="DESKTOP_RELEASES_SOURCE_URL", environ_prefix=None
+    )
+    # Approve a release as soon as it comes in (off: an administrator approves each one).
+    DESKTOP_RELEASES_AUTO_APPROVE = values.BooleanValue(
+        False, environ_name="DESKTOP_RELEASES_AUTO_APPROVE", environ_prefix=None
+    )
+    DESKTOP_RELEASES_FETCH_SCHEDULE = values.Value(
+        None, environ_name="DESKTOP_RELEASES_FETCH_SCHEDULE", environ_prefix=None
+    )
+    # A computer that has not synced for this many days: its user gets an email (again at
+    # 30 days, then no more), by `desktop_devices`, run daily (DESKTOP_DEVICES_SCHEDULE).
+    DESKTOP_SILENT_DAYS = values.PositiveIntegerValue(
+        7, environ_name="DESKTOP_SILENT_DAYS", environ_prefix=None
+    )
+    # A device not seen for this many days is deleted.
+    DESKTOP_DEVICE_RETENTION_DAYS = values.PositiveIntegerValue(
+        90, environ_name="DESKTOP_DEVICE_RETENTION_DAYS", environ_prefix=None
+    )
+    DESKTOP_DEVICES_SCHEDULE = values.Value(
+        None, environ_name="DESKTOP_DEVICES_SCHEDULE", environ_prefix=None
+    )
     # The public key its manifest is signed with (minisign, as `tauri signer generate` prints
     # it). Only the clients built to trust their Drive's key use it; the others are locked to
     # the key built into them, and check for no update when this one is another. Empty: every
@@ -1704,7 +1733,7 @@ class Base(Configuration):
             },
             "sync": {
                 "enabled": False,
-                "actions": ["changes", "tree", "events"],
+                "actions": ["changes", "tree", "events", "device"],
             },
             "users": {
                 "enabled": True,

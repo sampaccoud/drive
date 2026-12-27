@@ -49,6 +49,7 @@ and this project adheres to
 - ✨(backend) let owners and administrators forbid desktop synchronization
 - ✨(frontend) forbid desktop synchronization from the share modal
 - ✨(backend) tell owners and administrators when an item goes to the trash
+- ✨(backend) manage the desktop devices and releases, and email about silent computers
 
 ### Changed
 

@@ -23,6 +23,23 @@
                 }
             }
         },
+        "/api/v1.0/desktop/latest.json": {
+            "get": {
+                "operationId": "desktop_latest.json_retrieve",
+                "description": "Serve the manifest of the release served.",
+                "tags": [
+                    "desktop"
+                ],
+                "security": [
+                    {}
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
         "/api/v1.0/entitlements/": {
             "get": {
                 "operationId": "entitlements_retrieve",

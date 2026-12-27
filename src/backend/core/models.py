@@ -3191,3 +3191,98 @@ class Presence(BaseModel):
 
     def __str__(self):
         return f"{self.user!s} has item {self.item!s} open on {self.device}"
+
+
+class Device(BaseModel):
+    """
+    One desktop app signed in with one account on one computer (sprint 6, T094). It is known by
+    a random id the app makes the first time the account is signed in there: Drive never learns
+    the computer's name. The app reports its version, its system and its last sync; the admin
+    counts the versions and the silent devices, and the user gets an email when one of their
+    computers has not synced for DESKTOP_SILENT_DAYS days.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="devices")
+    device_id = models.CharField(_("device id"), max_length=64)
+    # What the token's device is (its session `sid`, else its DPoP key's thumbprint): a
+    # removed device's key is refused.
+    key = models.CharField(_("key"), max_length=255, blank=True)
+    system = models.CharField(_("system"), max_length=64, blank=True)
+    system_version = models.CharField(_("system version"), max_length=64, blank=True)
+    app_version = models.CharField(_("app version"), max_length=32, blank=True)
+    last_seen = models.DateTimeField(_("last seen"), default=timezone.now)
+    last_sync = models.DateTimeField(_("last sync"), null=True, blank=True)
+    sync_state = models.CharField(_("sync state"), max_length=32, blank=True)
+    local_only = models.PositiveIntegerField(_("files on the computer only"), default=0)
+    # The silent-computer emails sent since its last sync (at 7 days, then at 30).
+    silent_emails = models.PositiveSmallIntegerField(_("silent emails"), default=0)
+    revoked_at = models.DateTimeField(_("removed at"), null=True, blank=True)
+
+    class Meta:
+        db_table = "drive_device"
+        verbose_name = _("Desktop device")
+        verbose_name_plural = _("Desktop devices")
+        ordering = ["-last_seen"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "device_id"],
+                name="unique_device_user_device_id",
+                violation_error_message=_("This device is already known for this user."),
+            ),
+        ]
+        indexes = [models.Index(fields=["key"], name="drive_device_key_idx")]
+
+    def __str__(self):
+        return self.label
+
+    @property
+    def label(self):
+        """How the device is shown: its system and the start of its id."""
+        system = " ".join(part for part in (self.system, self.system_version) if part)
+        return f"{system} · {self.device_id[:8]}" if system else self.device_id[:8]
+
+
+class DesktopReleaseState(models.TextChoices):
+    """Where a desktop release stands on this Drive."""
+
+    AVAILABLE = "available", _("Available")
+    APPROVED = "approved", _("Approved")
+    WITHDRAWN = "withdrawn", _("Withdrawn")
+
+
+class DesktopRelease(BaseModel):
+    """
+    A release of the desktop app, as its publisher announced it (sprint 6, T094). Drive serves
+    the newest approved one to the apps (`desktop/latest.json`); a withdrawn one is no longer
+    served, and when it is withdrawn with a roll back, the computers that took it go back to the
+    one served (the app checks the database schema and its own floor).
+    """
+
+    version = models.CharField(_("version"), max_length=32, unique=True)
+    published_at = models.DateTimeField(_("published at"), null=True, blank=True)
+    notes = models.TextField(_("notes"), blank=True)
+    # Tauri's manifest per platform: {"windows-x86_64": {"signature": ..., "url": ...}}.
+    platforms = models.JSONField(_("platforms"), default=dict)
+    # The app's database schema: a roll back is possible only between equal ones.
+    schema = models.PositiveIntegerField(_("database schema"), null=True, blank=True)
+    state = models.CharField(
+        _("state"),
+        max_length=16,
+        choices=DesktopReleaseState.choices,
+        default=DesktopReleaseState.AVAILABLE,
+    )
+    approved_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    approved_at = models.DateTimeField(_("approved at"), null=True, blank=True)
+    withdrawn_at = models.DateTimeField(_("withdrawn at"), null=True, blank=True)
+    # Withdrawn with a roll back: the computers that took it go back.
+    roll_back = models.BooleanField(_("roll back"), default=False)
+
+    class Meta:
+        db_table = "drive_desktop_release"
+        verbose_name = _("Desktop release")
+        verbose_name_plural = _("Desktop releases")
+
+    def __str__(self):
+        return self.version

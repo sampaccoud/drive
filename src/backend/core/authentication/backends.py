@@ -26,7 +26,7 @@ from rest_framework.authentication import (
 from core.authentication import dpop
 from core.authentication.exceptions import IntrospectionUnavailable, UserCannotAccessApp
 from core.entitlements import get_entitlements_backend
-from core.models import DuplicateEmailError
+from core.models import Device, DuplicateEmailError
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +202,15 @@ class DPoPResourceServerAuthentication(ResourceServerAuthentication):
         # The device the token belongs to, for what is kept per device (advisory locks): its
         # session (`sid`, Keycloak's session or the device Menshen names), else its DPoP key.
         request.resource_server_device = user_info.get("sid") or jkt or ""
+        # A device its user removed (in "My devices") or an administrator revoked: its key is
+        # refused; the app signs out, its files stay on the computer.
+        if (
+            request.resource_server_device
+            and Device.objects.filter(
+                key=request.resource_server_device, revoked_at__isnull=False
+            ).exists()
+        ):
+            raise exceptions.AuthenticationFailed("This device was removed.")
         return result
 
     def authenticate_header(self, request):

@@ -17,7 +17,7 @@
           padding="24px 0 0 0"
           line-height="18px"
         >
-          &#8599;&#65038; {% trans "Open the item" %}
+          &#8599;&#65038; {% if button %}{{ button }}{% else %}{% trans "Open the item" %}{% endif %}
         </mj-button>
       </mj-column>
     </mj-section>

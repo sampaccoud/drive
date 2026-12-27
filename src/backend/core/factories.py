@@ -3,6 +3,7 @@ Core application factories
 """
 
 import hashlib
+import uuid
 import secrets
 from io import BytesIO
 
@@ -221,3 +222,16 @@ class InvitationFactory(factory.django.DjangoModelFactory):
     item = factory.SubFactory(ItemFactory)
     role = factory.fuzzy.FuzzyChoice([role[0] for role in RoleChoices.choices])
     issuer = factory.SubFactory(UserFactory)
+
+
+class DeviceFactory(factory.django.DjangoModelFactory):
+    """A desktop device of a user."""
+
+    class Meta:
+        model = models.Device
+
+    user = factory.SubFactory(UserFactory)
+    device_id = factory.LazyFunction(lambda: str(uuid.uuid4()))
+    system = "Windows"
+    system_version = "11"
+    app_version = "0.2.0"

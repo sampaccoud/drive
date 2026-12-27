@@ -11,6 +11,7 @@ from django.db.models.expressions import RawSQL
 from django.utils import timezone
 from django.utils.functional import cached_property
 
+from rest_framework import serializers as drf_serializers
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
@@ -43,6 +44,19 @@ SYNC_PAGE_SIZE = 500
 SYNC_PAGE_SIZE_MAX = 1000
 
 # pylint: disable=too-many-ancestors
+
+
+class DeviceReportSerializer(drf_serializers.Serializer):
+    """What a desktop app says of itself (sprint 6, T094): never the computer's name."""
+
+    # pylint: disable=abstract-method
+    device_id = drf_serializers.RegexField(r"^[A-Za-z0-9-]{8,64}$")
+    system = drf_serializers.CharField(max_length=64, required=False, allow_blank=True)
+    system_version = drf_serializers.CharField(max_length=64, required=False, allow_blank=True)
+    app_version = drf_serializers.CharField(max_length=32, required=False, allow_blank=True)
+    last_sync = drf_serializers.DateTimeField(required=False, allow_null=True)
+    sync_state = drf_serializers.CharField(max_length=32, required=False, allow_blank=True)
+    local_only = drf_serializers.IntegerField(min_value=0, required=False)
 
 
 def is_throttled_audience(audience):
@@ -398,6 +412,46 @@ class ResourceServerSyncViewSet(ResourceServerItemViewSet):
             ordered.append((depth, 1, change))
         ordered.sort(key=lambda entry: (entry[0], entry[1]))
         return [change for _, _, change in ordered]
+
+    def device(self, request, *args, **kwargs):
+        """
+        The app reports itself (PUT sync/device/): its random id, system, version, last sync
+        and its state. One device per account and computer; a sync that finished makes the
+        silent-computer emails count again from it.
+        """
+        report = DeviceReportSerializer(data=request.data)
+        report.is_valid(raise_exception=True)
+        data = report.validated_data
+        now = timezone.now()
+        values = {
+            "key": getattr(request, "resource_server_device", "") or "",
+            "last_seen": now,
+            **{
+                name: data[name]
+                for name in ("system", "system_version", "app_version", "sync_state", "local_only")
+                if name in data
+            },
+        }
+        device, created = models.Device.objects.get_or_create(
+            user=request.user, device_id=data["device_id"], defaults=values
+        )
+        if device.revoked_at is not None:
+            raise NotFound("This device was removed.")
+        if not created:
+            for name, value in values.items():
+                setattr(device, name, value)
+        last_sync = data.get("last_sync")
+        if last_sync and (device.last_sync is None or last_sync > device.last_sync):
+            device.last_sync = min(last_sync, now)
+            device.silent_emails = 0
+        device.save()
+        return Response(
+            {
+                "device_id": device.device_id,
+                "label": device.label,
+                "last_sync": device.last_sync.isoformat() if device.last_sync else None,
+            }
+        )
 
     def changes(self, request, *args, **kwargs):
         """The changes of the user's scope since the cursor, current states, parents first."""

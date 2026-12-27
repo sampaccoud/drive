@@ -8,6 +8,7 @@ from lasuite.oidc_resource_server.urls import urlpatterns as oidc_resource_serve
 from rest_framework.routers import DefaultRouter
 
 from core.api import viewsets
+from core.api import desktop
 from core.external_api import events as external_api_events
 from core.external_api import viewsets as external_api_viewsets
 
@@ -73,6 +74,11 @@ urlpatterns = [
         ),
     ),
     path(f"api/{settings.API_VERSION}/config/", viewsets.ConfigView.as_view()),
+    path(
+        f"api/{settings.API_VERSION}/desktop/latest.json",
+        desktop.DesktopLatestView.as_view(),
+        name="desktop_latest",
+    ),
 ]
 
 
@@ -101,6 +107,13 @@ if settings.OIDC_RESOURCE_SERVER_ENABLED:
                 "sync/events/",
                 external_api_events.sync_events_view,
                 name="resource_server_sync_events",
+            ),
+            path(
+                "sync/device/",
+                external_api_viewsets.ResourceServerSyncViewSet.as_view(
+                    {"put": "device"}, detail=False
+                ),
+                name="resource_server_sync_device",
             ),
             path(
                 "sync/tree/<uuid:root_id>/",

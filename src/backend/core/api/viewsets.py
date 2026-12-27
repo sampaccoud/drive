@@ -3445,6 +3445,11 @@ class ConfigView(drf.views.APIView):
 
         dict_settings["theme_customization"] = self._load_theme_customization()
         dict_settings.update(self._desktop_settings())
+        if settings.DESKTOP_RELEASES_MANAGED and not settings.DESKTOP_UPDATE_URL:
+            # The releases this Drive serves.
+            dict_settings["DESKTOP_UPDATE_URL"] = request.build_absolute_uri(
+                f"/api/{settings.API_VERSION}/desktop/latest.json"
+            )
 
         return drf.response.Response(dict_settings)
 
