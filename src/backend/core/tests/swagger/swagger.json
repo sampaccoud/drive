@@ -3134,6 +3134,29 @@
                         "readOnly": true,
                         "nullable": true
                     },
+                    "content_hash": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its local copy without downloading. Null for a folder, for content not stored as a blob, and for a large file until Drive has computed it.",
+                        "readOnly": true
+                    },
+                    "content_version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Rank of the file's current version: every new content adds a version, so a sync client knows the content changed when this number grows.",
+                        "readOnly": true
+                    },
+                    "parent_id": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Identifier of the parent item, null at the top of a tree.",
+                        "readOnly": true
+                    },
+                    "is_locked": {
+                        "type": "boolean",
+                        "description": "Whether an online editor holds the file open (WOPI lock).",
+                        "readOnly": true
+                    },
                     "description": {
                         "type": "string",
                         "nullable": true
@@ -3170,6 +3193,8 @@
                     "ancestors_link_role",
                     "computed_link_reach",
                     "computed_link_role",
+                    "content_hash",
+                    "content_version",
                     "created_at",
                     "creator",
                     "deleted_at",
@@ -3179,6 +3204,7 @@
                     "has_link_password",
                     "id",
                     "is_favorite",
+                    "is_locked",
                     "is_restricted",
                     "is_wopi_supported",
                     "link_expires_at",
@@ -3189,6 +3215,7 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "parent_id",
                     "path",
                     "quota_excluded",
                     "size",
@@ -3641,6 +3668,29 @@
                         "readOnly": true,
                         "nullable": true
                     },
+                    "content_hash": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its local copy without downloading. Null for a folder, for content not stored as a blob, and for a large file until Drive has computed it.",
+                        "readOnly": true
+                    },
+                    "content_version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Rank of the file's current version: every new content adds a version, so a sync client knows the content changed when this number grows.",
+                        "readOnly": true
+                    },
+                    "parent_id": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Identifier of the parent item, null at the top of a tree.",
+                        "readOnly": true
+                    },
+                    "is_locked": {
+                        "type": "boolean",
+                        "description": "Whether an online editor holds the file open (WOPI lock).",
+                        "readOnly": true
+                    },
                     "description": {
                         "type": "string",
                         "readOnly": true,
@@ -3678,6 +3728,8 @@
                     "ancestors_link_role",
                     "computed_link_reach",
                     "computed_link_role",
+                    "content_hash",
+                    "content_version",
                     "created_at",
                     "creator",
                     "deleted_at",
@@ -3687,6 +3739,7 @@
                     "has_link_password",
                     "id",
                     "is_favorite",
+                    "is_locked",
                     "is_restricted",
                     "is_wopi_supported",
                     "link_expires_at",
@@ -3697,6 +3750,7 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "parent_id",
                     "path",
                     "quota_excluded",
                     "size",
@@ -4368,6 +4422,29 @@
                         "readOnly": true,
                         "nullable": true
                     },
+                    "content_hash": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its local copy without downloading. Null for a folder, for content not stored as a blob, and for a large file until Drive has computed it.",
+                        "readOnly": true
+                    },
+                    "content_version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Rank of the file's current version: every new content adds a version, so a sync client knows the content changed when this number grows.",
+                        "readOnly": true
+                    },
+                    "parent_id": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Identifier of the parent item, null at the top of a tree.",
+                        "readOnly": true
+                    },
+                    "is_locked": {
+                        "type": "boolean",
+                        "description": "Whether an online editor holds the file open (WOPI lock).",
+                        "readOnly": true
+                    },
                     "description": {
                         "type": "string",
                         "readOnly": true,
@@ -4412,6 +4489,8 @@
                     "ancestors_link_role",
                     "computed_link_reach",
                     "computed_link_role",
+                    "content_hash",
+                    "content_version",
                     "created_at",
                     "creator",
                     "deleted_at",
@@ -4421,6 +4500,7 @@
                     "has_link_password",
                     "id",
                     "is_favorite",
+                    "is_locked",
                     "is_restricted",
                     "is_wopi_supported",
                     "link_expires_at",
@@ -4431,6 +4511,7 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "parent_id",
                     "parents",
                     "path",
                     "quota_excluded",

@@ -73,6 +73,10 @@ class ResourceServerItemViewSet(ResourceServerRestrictionMixin, ItemViewSet):
             return None
         return super()._create_upload_challenge(item)
 
+    def get_serializer_context(self):
+        """A sync client needs content hashes: ask for those that are still missing."""
+        return {**super().get_serializer_context(), "request_content_hashes": True}
+
     def get_throttles(self):
         """Lift the item creation rates for the audiences flagged throttle_excluded."""
         throttles = super().get_throttles()

@@ -36,6 +36,12 @@ class LockService:
         """Check if the item is locked."""
         return self.get_lock() is not None
 
+    @classmethod
+    def locked_ids(cls, items):
+        """Return the ids of the locked items among many, in a single cache round trip."""
+        keys = {f"{cls.lock_prefix}:{item.id}": item.id for item in items}
+        return {keys[key] for key in cache.get_many(list(keys))}
+
     def is_lock_valid(self, lock_value: str):
         """Check if the lock is valid."""
         return cache.get(self._lock_key) == lock_value

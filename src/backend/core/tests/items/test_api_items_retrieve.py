@@ -72,6 +72,10 @@ def test_api_items_retrieve_anonymous_public_standalone():
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -135,6 +139,10 @@ def test_api_items_retrieve_anonymous_public_parent():
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -245,6 +253,10 @@ def test_api_items_retrieve_authenticated_unrelated_public_or_authenticated(reac
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
     assert models.LinkTrace.objects.filter(item=item, user=user).exists() is True
@@ -314,6 +326,10 @@ def test_api_items_retrieve_authenticated_public_or_authenticated_parent(reach):
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -461,6 +477,10 @@ def test_api_items_retrieve_authenticated_related_direct():
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -534,6 +554,10 @@ def test_api_items_retrieve_authenticated_related_parent():
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -720,6 +744,10 @@ def test_api_items_retrieve_authenticated_related_team_members(teams, role, mock
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -801,6 +829,10 @@ def test_api_items_retrieve_authenticated_related_team_administrators(teams, rol
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -882,6 +914,10 @@ def test_api_items_retrieve_authenticated_related_team_owners(teams, mock_user_t
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -916,7 +952,7 @@ def test_api_items_retrieve_user_role(django_assert_num_queries):
     ancestors_roles = {access.role for access in accesses}
     expected_role = RoleChoices.max(*ancestors_roles)
 
-    with django_assert_num_queries(10):
+    with django_assert_num_queries(11):
         response = client.get(f"/api/v1.0/items/{item.id!s}/")
 
     assert response.status_code == 200
@@ -933,10 +969,10 @@ def test_api_items_retrieve_numqueries_with_link_trace(django_assert_num_queries
 
     item = factories.ItemFactory(users=[user], link_traces=[user], type=models.ItemTypeChoices.FILE)
 
-    with django_assert_num_queries(4):
+    with django_assert_num_queries(5):
         response = client.get(f"/api/v1.0/items/{item.id!s}/")
 
-    with django_assert_num_queries(3):
+    with django_assert_num_queries(4):
         response = client.get(f"/api/v1.0/items/{item.id!s}/")
 
     assert response.status_code == 200
@@ -1307,6 +1343,10 @@ def test_api_items_retrieve_file_with_url_property(upload_state):
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -1386,6 +1426,10 @@ def test_api_items_retrieve_file_with_url_property_non_previewable(upload_state)
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -1457,6 +1501,10 @@ def test_api_items_retrieve_file_with_url_property_with_spaces():
         "hard_delete_at": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -1583,6 +1631,10 @@ def test_api_items_retrieve_file_analysing_not_creator():
         "target": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": None,
+        "is_locked": False,
         "source": None,
         "link_reach": "public",
         "link_role": item.link_role,
@@ -1730,14 +1782,14 @@ def test_api_items_retrieve_has_link_password():
 
 
 def test_api_items_retrieve_file_with_blob():
-    """The download and preview URLs identify the item and its blob."""
+    """The download and preview URLs identify the item and its blob; its content hash is given."""
     item = factories.ItemFactory(
         type=models.ItemTypeChoices.FILE,
         link_reach="public",
         update_upload_state=models.ItemUploadStateChoices.READY,
         filename="logo.png",
         mimetype="image/png",
-        blob=factories.BlobFactory(hash="a" * 64),
+        blob=factories.BlobFactory(hash="a" * 64, content_hash="b" * 64),
     )
 
     response = APIClient().get(f"/api/v1.0/items/{item.id!s}/")
@@ -1746,3 +1798,4 @@ def test_api_items_retrieve_file_with_blob():
     key = f"item/{item.id!s}/blob/{'a' * 64}/logo.png"
     assert response.json()["url"] == f"http://localhost:8083/media/{key}"
     assert response.json()["url_preview"] == f"http://localhost:8083/media/preview/{key}"
+    assert response.json()["content_hash"] == "b" * 64

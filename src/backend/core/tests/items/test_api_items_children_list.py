@@ -2,6 +2,7 @@
 Tests for items API endpoint in drive's core app: retrieve
 """
 
+import hashlib
 import random
 
 from django.contrib.auth.models import AnonymousUser
@@ -82,6 +83,10 @@ def test_api_items_children_list_anonymous_public_standalone():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
             {
@@ -132,6 +137,10 @@ def test_api_items_children_list_anonymous_public_standalone():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -216,6 +225,10 @@ def test_api_items_children_list_anonymous_public_parent():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
             {
@@ -260,6 +273,10 @@ def test_api_items_children_list_anonymous_public_parent():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -364,6 +381,10 @@ def test_api_items_children_list_authenticated_unrelated_public_or_authenticated
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
             {
@@ -414,6 +435,10 @@ def test_api_items_children_list_authenticated_unrelated_public_or_authenticated
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -501,6 +526,10 @@ def test_api_items_children_list_authenticated_public_or_authenticated_parent(
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
             {
@@ -551,6 +580,10 @@ def test_api_items_children_list_authenticated_public_or_authenticated_parent(
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -663,6 +696,10 @@ def test_api_items_children_list_authenticated_related_direct():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
             {
@@ -713,6 +750,10 @@ def test_api_items_children_list_authenticated_related_direct():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -803,6 +844,10 @@ def test_api_items_children_list_authenticated_related_parent():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
             {
@@ -853,6 +898,10 @@ def test_api_items_children_list_authenticated_related_parent():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -1000,6 +1049,10 @@ def test_api_items_children_list_authenticated_related_team_members(
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
             {
@@ -1050,6 +1103,10 @@ def test_api_items_children_list_authenticated_related_team_members(
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -1134,6 +1191,10 @@ def test_api_items_children_list_filter_type():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child1.parent().id) if child1.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -1197,6 +1258,10 @@ def test_api_items_children_list_filter_type():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child2.parent().id) if child2.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             },
         ],
@@ -1504,6 +1569,10 @@ def test_api_items_children_list_computed_link_reach_and_role():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(item.parent().id) if item.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             }
         ],
@@ -1558,6 +1627,10 @@ def test_api_items_children_list_computed_link_reach_and_role():
                 "hard_delete_at": None,
                 "is_wopi_supported": False,
                 "quota_excluded": False,
+                "content_hash": None,
+                "content_version": None,
+                "parent_id": str(child.parent().id) if child.depth > 1 else None,
+                "is_locked": False,
                 "source": None,
             }
         ],
@@ -1687,3 +1760,45 @@ def test_api_items_children_list_pagination_count_is_not_grouped():
     assert len(count_queries) == 1
     assert count_queries[0].startswith('SELECT COUNT(*) AS "__count" FROM "drive_item" WHERE')
     assert "GROUP BY" not in count_queries[0]
+
+
+def test_api_items_children_list_content_hash():
+    """Each file stored as a blob should give its content hash, without a query per file."""
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+    folder = factories.ItemFactory(type=models.ItemTypeChoices.FOLDER, users=[(user, "owner")])
+
+    def add_file():
+        return factories.ItemFactory(
+            parent=folder,
+            type=models.ItemTypeChoices.FILE,
+            update_upload_state=models.ItemUploadStateChoices.READY,
+            filename="file.bin",
+            blob=factories.BlobFactory(size=1000),
+        )
+
+    def count_queries():
+        with CaptureQueriesContext(connection) as context:
+            response = client.get(f"/api/v1.0/items/{folder.id!s}/children/")
+        assert response.status_code == 200
+        return len(context.captured_queries), response.json()["results"]
+
+    legacy = factories.ItemFactory(
+        parent=folder,
+        type=models.ItemTypeChoices.FILE,
+        update_upload_state=models.ItemUploadStateChoices.READY,
+        filename="legacy.bin",
+    )
+    add_file()
+    count_queries()  # Fill the caches the first listing populates.
+    one_blob, _ = count_queries()
+    files = [add_file(), add_file()]
+    three_blobs, results = count_queries()
+
+    assert three_blobs == one_blob
+    hashes = {result["id"]: result["content_hash"] for result in results}
+    assert hashes[str(legacy.id)] is None
+    for item in files:
+        assert hashes[str(item.id)] == item.blob.content_hash
+        assert item.blob.content_hash == hashlib.sha256(bytes.fromhex(item.blob.hash)).hexdigest()

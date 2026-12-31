@@ -1723,6 +1723,41 @@ class Item(TreeModel, BaseModel):
                 # pylint: disable-next=protected-access
                 items_by_cache_key[cache_key]._nb_accesses = nb_accesses  # noqa: SLF001
 
+    @classmethod
+    def prefetch_content_versions(cls, items):
+        """
+        Read the content version of many files in one query. Each file costs one backward
+        probe of the (item, rank) index, however many versions it has.
+        """
+        files = {
+            item.pk: item
+            for item in items
+            if item.type == ItemTypeChoices.FILE and not hasattr(item, "_content_version")
+        }
+        if not files:
+            return
+        current_rank = (
+            ItemVersion.objects.filter(item=models.OuterRef("pk")).order_by("-rank").values("rank")
+        )
+        ranks = (
+            cls.objects.filter(pk__in=files)
+            .order_by()
+            .annotate(rank=models.Subquery(current_rank[:1]))
+        )
+        for pk, rank in ranks.values_list("pk", "rank"):
+            # pylint: disable-next=protected-access
+            files[pk]._content_version = rank  # noqa: SLF001
+
+    @property
+    def content_version(self):
+        """Return the rank of the current version, null for a folder or a file not uploaded."""
+        try:
+            return self._content_version
+        except AttributeError:
+            if self.type != ItemTypeChoices.FILE:
+                return None
+            return self.versions.values_list("rank", flat=True).first()
+
     @property
     def nb_accesses(self):
         """Calculate the number of accesses."""

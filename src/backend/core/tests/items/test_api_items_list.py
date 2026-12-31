@@ -133,6 +133,10 @@ def test_api_items_list_format():
             "hard_delete_at": None,
             "is_wopi_supported": False,
             "quota_excluded": False,
+            "content_hash": None,
+            "content_version": None,
+            "parent_id": str(item3.parent().id) if item3.depth > 1 else None,
+            "is_locked": False,
             "source": None,
         },
         {
@@ -177,6 +181,10 @@ def test_api_items_list_format():
             "hard_delete_at": None,
             "is_wopi_supported": False,
             "quota_excluded": False,
+            "content_hash": None,
+            "content_version": None,
+            "parent_id": str(item2.parent().id) if item2.depth > 1 else None,
+            "is_locked": False,
             "source": None,
         },
         {
@@ -221,6 +229,10 @@ def test_api_items_list_format():
             "hard_delete_at": None,
             "is_wopi_supported": False,
             "quota_excluded": False,
+            "content_hash": None,
+            "content_version": None,
+            "parent_id": str(item.parent().id) if item.depth > 1 else None,
+            "is_locked": False,
             "source": None,
         },
     ]
@@ -387,11 +399,11 @@ def test_api_items_list_authenticated_link_reach_restricted(
     folder_item = factories.ItemFactory(link_reach="public", type=models.ItemTypeChoices.FOLDER)
     models.LinkTrace.objects.create(item=folder_item, user=user)
 
-    with django_assert_num_queries(7):
+    with django_assert_num_queries(8):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/")
 
     assert response.status_code == 200
@@ -445,11 +457,11 @@ def test_api_items_list_authenticated_link_reach_public_or_authenticated(
         str(visible_child.id),
     }
 
-    with django_assert_num_queries(10):
+    with django_assert_num_queries(11):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(7):
+    with django_assert_num_queries(8):
         response = client.get("/api/v1.0/items/")
 
     assert response.status_code == 200
@@ -550,11 +562,11 @@ def test_api_items_list_favorites_no_extra_queries(django_assert_num_queries):
     )
 
     url = "/api/v1.0/items/"
-    with django_assert_num_queries(12):
+    with django_assert_num_queries(13):
         response = client.get(url)
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         response = client.get(url)
 
     assert response.status_code == 200
@@ -567,7 +579,7 @@ def test_api_items_list_favorites_no_extra_queries(django_assert_num_queries):
     for item in special_items:
         models.ItemFavorite.objects.create(item=item, user=user)
 
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         response = client.get(url)
 
     assert response.status_code == 200

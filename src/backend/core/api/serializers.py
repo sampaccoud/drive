@@ -20,8 +20,10 @@ from rest_framework import serializers
 from core import enums, models
 from core.api import utils
 from core.api.fields import SchemaField
+from core.services import blobs
 from core.storage import get_storage_compute_backend
 from wopi import utils as wopi_utils
+from wopi.services.lock import LockService
 
 logger = logging.getLogger(__name__)
 
@@ -340,10 +342,18 @@ class ItemListSerializer(serializers.ListSerializer):
     """Serialize a list of items, reading what can be read at once for all of them."""
 
     def to_representation(self, data):
-        """Read the number of accesses of all the items from the cache at once."""
+        """Read the accesses, content versions and locks of all the items at once."""
         items = list(data.all() if hasattr(data, "all") else data)
         if "nb_accesses" in self.child.fields:
             models.Item.prefetch_nb_accesses(items)
+        if "content_version" in self.child.fields:
+            models.Item.prefetch_content_versions(items)
+        if "is_locked" in self.child.fields:
+            files = [item for item in items if item.type == models.ItemTypeChoices.FILE]
+            locked = LockService.locked_ids(files)
+            for item in files:
+                # pylint: disable-next=protected-access
+                item._is_locked = item.id in locked  # noqa: SLF001
         return super().to_representation(items)
 
 
@@ -362,6 +372,26 @@ class ListItemSerializer(serializers.ModelSerializer):
     is_wopi_supported = serializers.SerializerMethodField()
     target = RestrictionTargetSerializer(read_only=True, allow_null=True)
     has_link_password = serializers.SerializerMethodField()
+    content_hash = serializers.SerializerMethodField(
+        help_text=(
+            "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of "
+            "the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its "
+            "local copy without downloading. Null for a folder, for content not stored as a "
+            "blob, and for a large file until Drive has computed it."
+        )
+    )
+    content_version = serializers.SerializerMethodField(
+        help_text=(
+            "Rank of the file's current version: every new content adds a version, so a sync "
+            "client knows the content changed when this number grows."
+        )
+    )
+    parent_id = serializers.SerializerMethodField(
+        help_text="Identifier of the parent item, null at the top of a tree."
+    )
+    is_locked = serializers.SerializerMethodField(
+        help_text="Whether an online editor holds the file open (WOPI lock)."
+    )
 
     class Meta:
         model = models.Item
@@ -399,6 +429,10 @@ class ListItemSerializer(serializers.ModelSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "description",
             "deleted_at",
             "hard_delete_at",
@@ -435,6 +469,10 @@ class ListItemSerializer(serializers.ModelSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "description",
             "deleted_at",
             "hard_delete_at",
@@ -543,6 +581,42 @@ class ListItemSerializer(serializers.ModelSerializer):
     def get_has_link_password(self, item) -> bool:
         """Return whether the item link is protected by a password."""
         return bool(item.link_password)
+
+    def get_content_hash(self, item) -> str | None:
+        """
+        Return the content hash of the blob the item serves. An item only moves to another
+        blob once that content is complete, so the hash always names the bytes a download
+        returns. A large blob created before the content hash has none until a task reads
+        it: a sync client asking for it starts that task.
+        """
+        if item.blob_id is None:
+            return None
+        if item.blob.content_hash is None and self.context.get("request_content_hashes"):
+            blobs.request_content_hash(item.blob_id)
+        return item.blob.content_hash
+
+    def get_content_version(self, item) -> int | None:
+        """
+        Return the rank of the file's current version, read for a whole page at once by
+        the list serializer. A file whose upload has not ended has none, nor has a folder.
+        """
+        return item.content_version
+
+    def get_parent_id(self, item) -> str | None:
+        """Read the parent from the path, whose labels are the ids of the ancestors."""
+        if len(item.path) < 2:
+            return None
+        return str(item.path[-2])
+
+    def get_is_locked(self, item) -> bool:
+        """Only a file can be open in an online editor."""
+        if item.type != models.ItemTypeChoices.FILE:
+            return False
+        # Read for a whole page at once by the list serializer.
+        locked = getattr(item, "_is_locked", None)
+        if locked is None:
+            return LockService(item).is_locked()
+        return locked
 
 
 class ListItemLightSerializer(ListItemSerializer):
@@ -670,6 +744,10 @@ class ItemSerializer(ListItemSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "description",
             "deleted_at",
             "hard_delete_at",
@@ -706,6 +784,10 @@ class ItemSerializer(ListItemSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "deleted_at",
             "hard_delete_at",
             "is_wopi_supported",

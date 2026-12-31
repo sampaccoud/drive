@@ -5,13 +5,15 @@ import hashlib
 from io import BytesIO, StringIO
 from unittest import mock
 
+from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.db import connection
 
 import pytest
+from rest_framework.test import APIClient
 
-from core import factories
+from core import factories, models
 from core.services import blobs
 
 pytestmark = pytest.mark.django_db
@@ -161,6 +163,61 @@ def test_services_blobs_compute_content_hash_of_a_deleted_blob():
     assert blobs.compute_content_hash(blob.pk) is None
     blob.refresh_from_db()
     assert blob.content_hash is None
+
+
+def _file_with_blob(user, blob):
+    """Create a ready file of a user, served by a blob."""
+    return factories.ItemFactory(
+        type=models.ItemTypeChoices.FILE,
+        update_upload_state=models.ItemUploadStateChoices.READY,
+        filename="big.bin",
+        users=[(user, "owner")],
+        blob=blob,
+    )
+
+
+def _get_twice(client, path, django_capture_on_commit_callbacks):
+    """Get an item twice and return the first response and the number of tasks started."""
+    with mock.patch("core.tasks.item.compute_blob_content_hash.delay") as delay:
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client.get(path)
+            client.get(path)
+    assert response.status_code == 200
+    return response.json(), delay.call_count
+
+
+@pytest.mark.usefixtures("resource_server_backend")
+def test_api_items_content_hash_requested_by_a_sync_client(
+    user_token, user_specific_sub, django_capture_on_commit_callbacks
+):
+    """A sync client should start the task once for a blob without the content hash."""
+    cache.clear()
+    item = _file_with_blob(user_specific_sub, factories.BlobFactory(size=10**9, content_hash=None))
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {user_token}")
+
+    body, started = _get_twice(
+        client, f"/external_api/v1.0/items/{item.id!s}/", django_capture_on_commit_callbacks
+    )
+
+    assert body["content_hash"] is None
+    assert started == 1
+
+
+def test_api_items_content_hash_not_requested_by_the_web(django_capture_on_commit_callbacks):
+    """The web client does not compare contents: it should start no task."""
+    cache.clear()
+    user = factories.UserFactory()
+    item = _file_with_blob(user, factories.BlobFactory(size=10**9, content_hash=None))
+    client = APIClient()
+    client.force_login(user)
+
+    body, started = _get_twice(
+        client, f"/api/v1.0/items/{item.id!s}/", django_capture_on_commit_callbacks
+    )
+
+    assert body["content_hash"] is None
+    assert started == 0
 
 
 def test_commands_compute_content_hashes(small_blocks):
