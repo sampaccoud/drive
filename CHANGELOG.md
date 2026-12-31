@@ -40,6 +40,7 @@ and this project adheres to
 - ⬆️(backend) upgrade django-lasuite to 1.4.0
 - ⚡️(backend) serve the backend with uvicorn (ASGI), one process per container,
   instead of gunicorn (cf [upgrade](UPGRADE.md))
+- ⚡️(backend) stream the export of a folder chunk by chunk under ASGI
 
 ### Fixed
 
