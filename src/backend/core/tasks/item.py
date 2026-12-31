@@ -18,7 +18,7 @@ from lasuite.malware_detection.models import MalwareDetection
 
 from core.api.utils import sanitize_filename
 from core.models import BlobSource, Item, ItemTypeChoices, ItemUploadStateChoices
-from core.services import blob_migration, blob_sources, item_storage
+from core.services import blob_migration, blob_sources, blobs, item_storage
 
 from drive.celery_app import app
 
@@ -248,3 +248,9 @@ def duplicate_file(self, item_to_duplicate_id, duplicated_item_id):
 
     duplicated_item.upload_state = ItemUploadStateChoices.READY
     duplicated_item.save(update_fields=["upload_state", "updated_at"])
+
+
+@app.task
+def compute_blob_content_hash(blob_id):
+    """Read a blob of more than one block and record its content hash."""
+    blobs.compute_content_hash(blob_id)

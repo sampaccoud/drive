@@ -1332,9 +1332,25 @@ class ItemManager(TreeManager.from_queryset(ItemQuerySet)):
 
 
 class Blob(BaseModel):
-    """Store a file content once, under the SHA-256 hash of this content."""
+    """
+    Store a file content once. The content hash names the content whatever the upload: the
+    SHA-256 of the SHA-256 digests of its 16 MiB blocks. The storage keeps the content under
+    hash: its plain SHA-256, or its content hash when the upload gives no plain SHA-256
+    (multipart).
+    """
 
     hash = models.CharField(_("hash"), max_length=64, unique=True)
+    content_hash = models.CharField(
+        _("content hash"),
+        max_length=64,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=_(
+            "SHA-256 of the SHA-256 digests of the 16 MiB blocks of the content, or empty "
+            "until a task computes it for a large file."
+        ),
+    )
     size = models.BigIntegerField(_("size"))
     upload_state = models.CharField(
         max_length=25,

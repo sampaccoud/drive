@@ -61,16 +61,89 @@ class ScanCooldown(Exception):
         self.wait = wait
 
 
+# The content hash is the SHA-256 of the SHA-256 digests of the blocks of this size.
+CONTENT_BLOCK_SIZE = 16 * 1024 * 1024
+# Seconds before a client can ask again for the content hash of a blob that has none.
+CONTENT_HASH_REQUEST_TTL = 3600
+_READ_CHUNK_SIZE = 1024 * 1024
+
+
+def content_hash_of_digest(sha256):
+    """Return the content hash of a content of one block, from its plain SHA-256."""
+    return hashlib.sha256(bytes.fromhex(sha256)).hexdigest()
+
+
+class ContentHasher:
+    """Compute the plain SHA-256 and the content hash of a content read in chunks."""
+
+    def __init__(self):
+        self._plain = hashlib.sha256()
+        self._digests = hashlib.sha256()
+        self._block = hashlib.sha256()
+        self._block_size = 0
+        self._blocks = 0
+
+    def update(self, data):
+        """Add the next bytes of the content."""
+        self._plain.update(data)
+        view = memoryview(data)
+        while view:
+            taken = min(len(view), CONTENT_BLOCK_SIZE - self._block_size)
+            self._block.update(view[:taken])
+            self._block_size += taken
+            view = view[taken:]
+            if self._block_size == CONTENT_BLOCK_SIZE:
+                self._digests.update(self._block.digest())
+                self._blocks += 1
+                self._block = hashlib.sha256()
+                self._block_size = 0
+
+    def hexdigests(self):
+        """Return the plain SHA-256 and the content hash of the bytes added so far."""
+        digests = self._digests.copy()
+        # The last block is shorter. An empty content has one empty block.
+        if self._block_size or not self._blocks:
+            digests.update(self._block.digest())
+        return self._plain.hexdigest(), digests.hexdigest()
+
+
+def hash_stream(body):
+    """Return the plain SHA-256 and the content hash of a readable body."""
+    hasher = ContentHasher()
+    while chunk := body.read(_READ_CHUNK_SIZE):
+        hasher.update(chunk)
+    return hasher.hexdigests()
+
+
 @contextmanager
-def _locked_blob(blob_hash, size):
-    """Give the blob of a hash, locked until the end of the block."""
+def _locked_blob(size, *, sha256=None, content_hash=None):
+    """
+    Give the blob of a content, locked until the end of the block. A known content hash
+    finds the blob whatever its key; a plain SHA-256 finds a blob created before the content
+    hash. A new blob is stored under its plain SHA-256, or its content hash when the upload
+    gives no plain SHA-256 (multipart).
+    """
+
+    def find():
+        """Return the existing row of the content, or None."""
+        if content_hash:
+            blob = models.Blob.objects.filter(content_hash=content_hash).order_by("created_at")
+            if blob := blob.first():
+                return blob
+        if sha256:
+            return models.Blob.objects.filter(hash=sha256).first()
+        return None
 
     def get_or_create_row():
-        """Return the row of the hash, without a mark of the garbage collector."""
+        """Return the row of the content, without a mark of the garbage collector."""
+        existing = find()
+        defaults = {"unreferenced_at": None}
+        if content_hash and (existing is None or existing.content_hash is None):
+            defaults["content_hash"] = content_hash
         return models.Blob.objects.update_or_create(
-            hash=blob_hash,
-            defaults={"unreferenced_at": None},
-            create_defaults={"size": size},
+            hash=existing.hash if existing else sha256 or content_hash,
+            defaults=defaults,
+            create_defaults={"size": size, "content_hash": content_hash},
         )[0]
 
     # The row comes first: if a later step fails, the garbage collector finds the blob.
@@ -91,21 +164,30 @@ def _locked_blob(blob_hash, size):
 @contextmanager
 def stored_blob(content):
     """Give the blob of a content, locked until the end of the block."""
-    with _locked_blob(hashlib.sha256(content).hexdigest(), len(content)) as blob:
+    hasher = ContentHasher()
+    hasher.update(content)
+    sha256, content_hash = hasher.hexdigests()
+    with _locked_blob(len(content), sha256=sha256, content_hash=content_hash) as blob:
         if not default_storage.exists(blob.file_key):
             default_storage.save(blob.file_key, ContentFile(content))
         yield blob
 
 
-def _object_hash(s3_client, source, head):
-    """Return the SHA-256 hash of an object, from the storage when it keeps one."""
+def _object_hashes(s3_client, source, head):
+    """
+    Return the plain SHA-256 and the content hash of an object. The checksum that the storage
+    verified gives them without a read, except the content hash of a content of more than one
+    block: it stays None until a task reads the blob.
+    """
     checksum = head.get("ChecksumSHA256", "")
     # The checksum of a multipart upload is not the hash of the content.
     if checksum and "-" not in checksum:
-        return base64.b64decode(checksum).hex()
+        sha256 = base64.b64decode(checksum).hex()
+        if head["ContentLength"] > CONTENT_BLOCK_SIZE:
+            return sha256, None
+        return sha256, content_hash_of_digest(sha256)
 
-    body = s3_client.get_object(**source, IfMatch=head["ETag"])["Body"]
-    return hashlib.file_digest(body, "sha256").hexdigest()
+    return hash_stream(s3_client.get_object(**source, IfMatch=head["ETag"])["Body"])
 
 
 @contextmanager
@@ -116,11 +198,11 @@ def uploaded_blob(key, head, announced_hash=None, *, version_id=None):
     if version_id:
         source["VersionId"] = version_id
     try:
-        blob_hash = _object_hash(s3_client, source, head)
-        if announced_hash and blob_hash != announced_hash:
+        sha256, content_hash = _object_hashes(s3_client, source, head)
+        if announced_hash and sha256 != announced_hash:
             raise ContentMismatch()
 
-        with _locked_blob(blob_hash, head["ContentLength"]) as blob:
+        with _locked_blob(head["ContentLength"], sha256=sha256, content_hash=content_hash) as blob:
             if not default_storage.exists(blob.file_key):
                 s3_client.copy_object(
                     Bucket=default_storage.bucket_name,
@@ -134,6 +216,36 @@ def uploaded_blob(key, head, announced_hash=None, *, version_id=None):
         if error.response["Error"]["Code"] != "PreconditionFailed":
             raise
         raise ContentMismatch() from error
+
+
+def compute_content_hash(blob_id):
+    """Read a blob that has no content hash and record it. Return it, or None if gone."""
+    blob = models.Blob.objects.filter(pk=blob_id).first()
+    if blob is None or blob.content_hash:
+        return blob and blob.content_hash
+    try:
+        body = default_storage.connection.meta.client.get_object(
+            Bucket=default_storage.bucket_name, Key=blob.file_key
+        )["Body"]
+    except ClientError as error:
+        if error.response["Error"]["Code"] not in {"NoSuchKey", "NotFound", "404"}:
+            raise
+        # The garbage collector deleted the blob.
+        return None
+    _, content_hash = hash_stream(body)
+    models.Blob.objects.filter(pk=blob_id, content_hash__isnull=True).update(
+        content_hash=content_hash
+    )
+    return content_hash
+
+
+def request_content_hash(blob_id):
+    """Start the task that computes the content hash of a blob, at most once an hour."""
+    # pylint: disable-next=import-outside-toplevel,cyclic-import
+    from core.tasks.item import compute_blob_content_hash  # noqa: PLC0415
+
+    if cache.add(f"content-hash-request:{blob_id}", True, CONTENT_HASH_REQUEST_TTL):
+        transaction.on_commit(lambda: compute_blob_content_hash.delay(str(blob_id)))
 
 
 def _upload_challenge_key(item):

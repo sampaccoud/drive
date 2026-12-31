@@ -36,6 +36,7 @@ and this project adheres to
 - ✨(backend) group blobs and their sources under Storage in the admin
 - 🔧(nix) run the development stack with Nix, without Docker
 - ✨(backend) let clients refuse a title a sibling has with on_conflict=fail
+- ✨(backend) hash every blob by its 16 MiB blocks, computed without a read when S3 verified it
 
 ### Changed
 

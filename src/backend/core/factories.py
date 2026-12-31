@@ -2,6 +2,7 @@
 Core application factories
 """
 
+import hashlib
 import secrets
 from io import BytesIO
 
@@ -64,6 +65,14 @@ class BlobFactory(factory.django.DjangoModelFactory):
     # A sequence collides between the xdist workers.
     hash = factory.LazyFunction(lambda: secrets.token_hex(32))
     size = factory.fuzzy.FuzzyInteger(1, 10**9)
+    # As the migration gives it: computed from the hash for a content of one block only.
+    content_hash = factory.LazyAttribute(
+        lambda blob: (
+            hashlib.sha256(bytes.fromhex(blob.hash)).hexdigest()
+            if blob.size <= 16 * 1024 * 1024
+            else None
+        )
+    )
 
 
 class ItemFactory(factory.django.DjangoModelFactory):
