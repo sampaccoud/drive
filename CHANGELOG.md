@@ -43,6 +43,7 @@ and this project adheres to
 
 - 🐛(backend) scan the latest file after consecutive WOPI saves
 - 💚(backend) fix a flaky test
+- ✅(backend) make the ability tests independent of the random file name
 
 ### Security
 
