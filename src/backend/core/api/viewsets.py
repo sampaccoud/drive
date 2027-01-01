@@ -1742,14 +1742,9 @@ class ItemViewSet(
         page = self.paginate_queryset(ordered_files)
 
         if page is not None:
-            items = self._compute_parents(page)
-            serializer = self.get_serializer(items, many=True)
-            result = self.get_paginated_response(serializer.data)
-            return result
+            return self.get_paginated_response(self._serialize_search_results(page))
 
-        items = self._compute_parents(ordered_files)
-        serializer = self.get_serializer(items, many=True)
-        return drf.response.Response(serializer.data)
+        return drf.response.Response(self._serialize_search_results(ordered_files))
 
     @drf.decorators.action(
         detail=False,
@@ -1770,7 +1765,7 @@ class ItemViewSet(
         queryset = self.queryset
         indexer = get_file_indexer()
 
-        queryset = queryset.select_related("creator")
+        queryset = queryset.select_related("creator").annotate_has_restriction()
         filterset = SearchItemFilter(request.GET, queryset=queryset, request=self.request)
 
         if not filterset.is_valid():
@@ -1856,14 +1851,19 @@ class ItemViewSet(
         page = self.paginate_queryset(queryset)
 
         if page is not None:
-            items = self._compute_parents(page)
-            serializer = self.get_serializer(items, many=True)
-            result = self.get_paginated_response(serializer.data)
-            return result
+            return self.get_paginated_response(self._serialize_search_results(page))
 
-        items = self._compute_parents(queryset)
-        serializer = self.get_serializer(items, many=True)
-        return drf.response.Response(serializer.data)
+        return drf.response.Response(self._serialize_search_results(queryset))
+
+    def _serialize_search_results(self, items):
+        """
+        Serialize search results with their parents, reading the links of their
+        ancestors for all of them at once instead of once for each result.
+        """
+        items = self._compute_parents(list(items))
+        context = self.get_serializer_context()
+        context["paths_links_mapping"] = self._compute_ancestors_link_definition(items)
+        return self.get_serializer(items, many=True, context=context).data
 
     def _compute_parents(self, items):
         """
@@ -1894,11 +1894,7 @@ class ItemViewSet(
 
         # Fetch missing ancestors from database
         if missing_parent_ids:
-            for parent in (
-                models.Item.objects.annotate_with_numchild()
-                .filter(id__in=missing_parent_ids)
-                .iterator()
-            ):
+            for parent in models.Item.objects.filter(id__in=missing_parent_ids).iterator():
                 parents[str(parent.id)] = parent
 
         # Set parents for each item

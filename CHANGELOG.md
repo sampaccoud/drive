@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- ⚡️(backend) serialize the search results without a query for each of them
+
 ## [v1.4.0] - 2026-12-21
 
 ### Added

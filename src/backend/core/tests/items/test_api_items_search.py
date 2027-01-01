@@ -3,6 +3,8 @@
 
 import random
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 import pytest
@@ -136,48 +138,11 @@ def test_api_items_search_authenticated_without_filters():
             "numchild_folder": 0,
             "parents": [
                 {
-                    "abilities": top_parent.get_abilities(user),
-                    "ancestors_link_reach": top_parent.ancestors_link_reach,
-                    "ancestors_link_role": top_parent.ancestors_link_role,
-                    "computed_link_reach": top_parent.computed_link_reach,
-                    "computed_link_role": top_parent.computed_link_role,
-                    "created_at": top_parent.created_at.isoformat().replace("+00:00", "Z"),
-                    "creator": {
-                        "id": str(top_parent.creator.id),
-                        "full_name": top_parent.creator.full_name,
-                        "short_name": top_parent.creator.short_name,
-                    },
-                    "deleted_at": None,
                     "depth": 1,
-                    "description": None,
-                    "filename": None,
-                    "hard_delete_at": None,
                     "id": str(top_parent.id),
-                    "is_favorite": False,
-                    "is_restricted": False,
-                    "target": None,
-                    "is_wopi_supported": False,
-                    "quota_excluded": False,
-                    "source": None,
-                    "link_reach": top_parent.link_reach,
-                    "link_role": top_parent.link_role,
-                    "link_expires_at": None,
-                    "has_link_password": False,
                     "main_workspace": False,
-                    "mimetype": None,
-                    "nb_accesses": 1,
-                    "numchild": 1,
-                    "numchild_folder": 1,
                     "path": str(top_parent.path),
-                    "size": None,
                     "title": "Item 1",
-                    "type": "folder",
-                    "updated_at": top_parent.updated_at.isoformat().replace("+00:00", "Z"),
-                    "upload_state": None,
-                    "url": None,
-                    "url_permalink": None,
-                    "url_preview": None,
-                    "user_role": top_parent_access.role,
                 }
             ],
             "path": str(parent.path),
@@ -226,92 +191,18 @@ def test_api_items_search_authenticated_without_filters():
             "numchild_folder": 0,
             "parents": [
                 {
-                    "abilities": top_parent.get_abilities(user),
-                    "ancestors_link_reach": top_parent.ancestors_link_reach,
-                    "ancestors_link_role": top_parent.ancestors_link_role,
-                    "computed_link_reach": top_parent.computed_link_reach,
-                    "computed_link_role": top_parent.computed_link_role,
-                    "created_at": top_parent.created_at.isoformat().replace("+00:00", "Z"),
-                    "creator": {
-                        "id": str(top_parent.creator.id),
-                        "full_name": top_parent.creator.full_name,
-                        "short_name": top_parent.creator.short_name,
-                    },
-                    "deleted_at": None,
                     "depth": 1,
-                    "description": None,
-                    "filename": None,
-                    "hard_delete_at": None,
                     "id": str(top_parent.id),
-                    "is_favorite": False,
-                    "is_restricted": False,
-                    "target": None,
-                    "is_wopi_supported": False,
-                    "quota_excluded": False,
-                    "source": None,
-                    "link_reach": top_parent.link_reach,
-                    "link_role": top_parent.link_role,
-                    "link_expires_at": None,
-                    "has_link_password": False,
                     "main_workspace": False,
-                    "mimetype": None,
-                    "nb_accesses": 1,
-                    "numchild": 1,
-                    "numchild_folder": 1,
                     "path": str(top_parent.path),
-                    "size": None,
                     "title": "Item 1",
-                    "type": "folder",
-                    "updated_at": top_parent.updated_at.isoformat().replace("+00:00", "Z"),
-                    "upload_state": None,
-                    "url": None,
-                    "url_permalink": None,
-                    "url_preview": None,
-                    "user_role": top_parent_access.role,
                 },
                 {
-                    "abilities": parent.get_abilities(user),
-                    "ancestors_link_reach": parent.ancestors_link_reach,
-                    "ancestors_link_role": parent.ancestors_link_role,
-                    "computed_link_reach": parent.computed_link_reach,
-                    "computed_link_role": parent.computed_link_role,
-                    "created_at": parent.created_at.isoformat().replace("+00:00", "Z"),
-                    "creator": {
-                        "id": str(parent.creator.id),
-                        "full_name": parent.creator.full_name,
-                        "short_name": parent.creator.short_name,
-                    },
-                    "deleted_at": None,
                     "depth": 2,
-                    "description": None,
-                    "filename": None,
-                    "hard_delete_at": None,
                     "id": str(parent.id),
-                    "is_favorite": False,
-                    "is_restricted": False,
-                    "target": None,
-                    "is_wopi_supported": False,
-                    "quota_excluded": False,
-                    "source": None,
-                    "link_reach": parent.link_reach,
-                    "link_role": parent.link_role,
-                    "link_expires_at": None,
-                    "has_link_password": False,
                     "main_workspace": False,
-                    "mimetype": None,
-                    "nb_accesses": 1,
-                    "numchild": 1,
-                    "numchild_folder": 0,
                     "path": str(parent.path),
-                    "size": None,
                     "title": "Item 2",
-                    "type": "folder",
-                    "updated_at": parent.updated_at.isoformat().replace("+00:00", "Z"),
-                    "upload_state": None,
-                    "url": None,
-                    "url_permalink": None,
-                    "url_preview": None,
-                    "user_role": top_parent_access.role,
                 },
             ],
             "path": str(children.path),
@@ -1141,3 +1032,38 @@ def test_api_items_search_parents_readable_only(
     assert [parent["id"] for parent in results[0]["parents"]] == [
         str(folders[level].id) for level in expected_parent_levels
     ]
+
+
+def test_api_items_search_queries_do_not_grow_with_results():
+    """
+    The results and their parents are serialized without a query for each of them:
+    their restrictions, links and parents are read at once.
+    """
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+
+    def search_needles(nb_folders):
+        root = factories.ItemFactory(users=[(user, "owner")], type=models.ItemTypeChoices.FOLDER)
+        factories.UserItemAccessFactory(item=root)
+        for _ in range(nb_folders):
+            folder = factories.ItemFactory(parent=root, type=models.ItemTypeChoices.FOLDER)
+            subfolder = factories.ItemFactory(parent=folder, type=models.ItemTypeChoices.FOLDER)
+            factories.ItemFactory(
+                parent=subfolder,
+                title="needle",
+                type=models.ItemTypeChoices.FILE,
+                update_upload_state=models.ItemUploadStateChoices.READY,
+            )
+        client.get("/api/v1.0/items/search/?title=needle")  # cache the numbers of accesses
+        with CaptureQueriesContext(connection) as context:
+            response = client.get("/api/v1.0/items/search/?title=needle")
+        assert response.status_code == 200
+        return response.json()["results"], len(context.captured_queries)
+
+    _results, few = search_needles(1)
+    results, many = search_needles(9)
+
+    assert len(results) == 10
+    assert all(len(result["parents"]) == 3 for result in results)
+    assert many == few

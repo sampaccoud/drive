@@ -539,10 +539,23 @@ class ListItemLightSerializer(ListItemSerializer):
         ]
 
 
+class SearchItemParentSerializer(serializers.ModelSerializer):
+    """
+    Serialize the ancestors of a search result: the location shown under it. Their
+    abilities, accesses and links are those of other items than the result, reading
+    them took most of the queries of a search.
+    """
+
+    class Meta:
+        model = models.Item
+        fields = ["id", "title", "path", "depth", "main_workspace"]
+        read_only_fields = fields
+
+
 class SearchItemSerializer(ListItemSerializer):
     """Serialize items for search."""
 
-    parents = ListItemSerializer(many=True, read_only=True)
+    parents = SearchItemParentSerializer(many=True, read_only=True)
 
     class Meta:
         model = models.Item
