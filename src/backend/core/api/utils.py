@@ -105,6 +105,39 @@ def generate_s3_authorization_headers(key):
     return request
 
 
+def upload_signing_client():
+    """Return the S3 client that signs the upload URLs given to clients."""
+    # This settings should be used if the backend application and the frontend application
+    # can't connect to the object storage with the same domain. This is the case in the
+    # docker compose stack used in development. The frontend application will use localhost
+    # to connect to the object storage while the backend application will use the object storage
+    # service name declared in the docker compose stack.
+    # This is needed because the domain name is used to compute the signature. So it can't be
+    # changed dynamically by the frontend application.
+    if settings.AWS_S3_DOMAIN_REPLACE:
+        return boto3.client(
+            "s3",
+            aws_access_key_id=settings.AWS_S3_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_S3_SECRET_ACCESS_KEY,
+            endpoint_url=settings.AWS_S3_DOMAIN_REPLACE,
+            config=botocore.client.Config(
+                region_name=settings.AWS_S3_REGION_NAME,
+                signature_version=settings.AWS_S3_SIGNATURE_VERSION,
+            ),
+        )
+    return default_storage.connection.meta.client
+
+
+def check_signed_content_length(url):
+    """Refuse a URL whose signature leaves the Content-Length free."""
+    # An unsigned Content-Length would make the URL a write grant of any length.
+    signed_headers = parse_qs(urlparse(url).query).get("X-Amz-SignedHeaders", [""])[0]
+    if "content-length" not in signed_headers.split(";"):
+        raise ImproperlyConfigured(
+            "Upload authorizations require SigV4 with signed Content-Length."
+        )
+
+
 def generate_upload_policy(item):
     """
     Generate a S3 upload policy for a given item.
@@ -116,27 +149,7 @@ def generate_upload_policy(item):
     if item.blob_id is not None:
         raise ValueError("An upload authorization cannot target a shared blob.")
 
-    # This settings should be used if the backend application and the frontend application
-    # can't connect to the object storage with the same domain. This is the case in the
-    # docker compose stack used in development. The frontend application will use localhost
-    # to connect to the object storage while the backend application will use the object storage
-    # service name declared in the docker compose stack.
-    # This is needed because the domain name is used to compute the signature. So it can't be
-    # changed dynamically by the frontend application.
-    if settings.AWS_S3_DOMAIN_REPLACE:
-        s3_client = boto3.client(
-            "s3",
-            aws_access_key_id=settings.AWS_S3_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.AWS_S3_SECRET_ACCESS_KEY,
-            endpoint_url=settings.AWS_S3_DOMAIN_REPLACE,
-            config=botocore.client.Config(
-                region_name=settings.AWS_S3_REGION_NAME,
-                signature_version=settings.AWS_S3_SIGNATURE_VERSION,
-            ),
-        )
-    else:
-        s3_client = default_storage.connection.meta.client
-
+    s3_client = upload_signing_client()
     params = {
         "Bucket": default_storage.bucket_name,
         "Key": item.file_key,
@@ -155,13 +168,7 @@ def generate_upload_policy(item):
         ExpiresIn=settings.AWS_S3_UPLOAD_POLICY_EXPIRATION,
     )
 
-    # An unsigned Content-Length would make the URL a write grant of any length.
-    signed_headers = parse_qs(urlparse(policy).query).get("X-Amz-SignedHeaders", [""])[0]
-    if "content-length" not in signed_headers.split(";"):
-        raise ImproperlyConfigured(
-            "Upload authorizations require SigV4 with signed Content-Length."
-        )
-
+    check_signed_content_length(policy)
     return policy
 
 

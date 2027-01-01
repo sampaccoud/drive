@@ -16,6 +16,20 @@ the following command inside your docker container:
 
 ## [Unreleased]
 
+- ⚠️ The backend runs on uvicorn (ASGI) instead of gunicorn, one process per
+  container:
+  - Remove `PROMETHEUS_MULTIPROC_DIR` from the backend's environment if you set
+    it. prometheus_client would still write the metrics to that directory, and
+    the backend can fail to start when the metrics are enabled and the directory
+    is missing.
+  - Scale the backend with replicas, not with worker processes in a container
+    (`WEB_CONCURRENCY`, `--workers`): a Prometheus scrape would get the numbers
+    of whichever process answers it.
+  - If you override the backend's command, e.g. `backend.command` in your Helm
+    values, replace
+    `gunicorn -c /usr/local/etc/gunicorn/drive.py drive.wsgi:application` with
+    the image's uvicorn command (see the `Dockerfile`).
+
 - ⚠️ The media proxy has two new tasks. The Helm chart,
   `src/nginx/servers.conf.erb` and the configurations of `docker/files` do them
   by default. If you set your own

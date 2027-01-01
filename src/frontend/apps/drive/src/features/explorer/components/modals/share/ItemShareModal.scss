@@ -15,3 +15,32 @@
     }
   }
 }
+
+// The component library puts the title in a span: it takes the whole line, for the three dots
+// to stand at its end, as in the rows of a folder.
+.c__share-modal__members-title > span:has(> .share-modal-members-title) {
+  flex: 1;
+}
+
+.share-modal-members-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+// The component library centers a menu below its button, and has no setting for it: this one
+// would stick out of the modal. Its right edge goes below the right edge of the dots.
+@media (min-width: 500px) {
+  .react-aria-Popover:has([data-testid="share-sync-menu-item"]) {
+    transform: translateX(calc(-50% + 12px));
+  }
+}
+
+.share-modal-sync-status {
+  display: flex;
+  align-items: center;
+  gap: var(--c--globals--spacings--xs);
+  margin: 0;
+  padding: var(--c--globals--spacings--xs) var(--c--globals--spacings--base);
+  color: var(--c--contextuals--content--semantic--neutral--secondary);
+}

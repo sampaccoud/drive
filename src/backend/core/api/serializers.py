@@ -14,14 +14,17 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from drf_spectacular.utils import extend_schema_field
 from lasuite.drf.models.choices import LinkReachChoices
 from rest_framework import serializers
 
 from core import enums, models
 from core.api import utils
 from core.api.fields import SchemaField
+from core.services import blobs, sync_forbidden
 from core.storage import get_storage_compute_backend
 from wopi import utils as wopi_utils
+from wopi.services.lock import LockService
 
 logger = logging.getLogger(__name__)
 
@@ -231,11 +234,109 @@ class ItemAccessLightSerializer(ItemAccessSerializer):
         ]
 
 
+# The part size of a multipart upload: the block size of the content hash, fixed.
+PART_SIZE = blobs.CONTENT_BLOCK_SIZE
+
+
+class PartSizeField(serializers.IntegerField):
+    """Ask for a multipart upload. The only part size is the block size of the content hash."""
+
+    def __init__(self, **kwargs):
+        super().__init__(
+            min_value=PART_SIZE,
+            max_value=PART_SIZE,
+            required=False,
+            write_only=True,
+            help_text=(
+                "Ask for a multipart upload of a file of more than one part, in parts of "
+                f"{PART_SIZE} bytes (the block size of the content hash): the upload hash is "
+                "then the content hash. Without it, a single signed PUT."
+            ),
+            **kwargs,
+        )
+
+
+class MultipartUploadSerializer(serializers.Serializer):
+    """Describe a multipart upload to the client."""
+
+    part_size = serializers.IntegerField()
+    parts = serializers.IntegerField()
+    expires_at = serializers.DateTimeField(
+        help_text="After this, the cleanup task aborts an unfinished upload."
+    )
+
+
+class PartToSignSerializer(serializers.Serializer):
+    """A part to upload, with its size and SHA-256."""
+
+    number = serializers.IntegerField(min_value=1, max_value=10_000)
+    size = serializers.IntegerField(min_value=1)
+    sha256 = serializers.CharField(help_text="Base64 SHA-256 of the part, as S3 expects it.")
+
+
+class PartsToSignSerializer(serializers.Serializer):
+    """Ask for the URLs of a batch of parts."""
+
+    parts = PartToSignSerializer(many=True, min_length=1, max_length=64)
+
+
+class SignedPartSerializer(serializers.Serializer):
+    """The URL of a part and the headers to send with it."""
+
+    number = serializers.IntegerField()
+    url = serializers.URLField()
+    headers = serializers.DictField(child=serializers.CharField())
+    expires_at = serializers.DateTimeField()
+
+
+class SignedPartsSerializer(serializers.Serializer):
+    """The URLs of a batch of parts."""
+
+    parts = SignedPartSerializer(many=True)
+
+
+class ReceivedPartSerializer(serializers.Serializer):
+    """A part that the storage holds."""
+
+    number = serializers.IntegerField()
+    etag = serializers.CharField()
+    size = serializers.IntegerField()
+
+
+class UploadStateSerializer(serializers.Serializer):
+    """The parts of an upload that the storage holds."""
+
+    parts_received = ReceivedPartSerializer(many=True)
+
+
+class CompletedPartSerializer(serializers.Serializer):
+    """A part of a multipart upload, as the storage acknowledged it."""
+
+    number = serializers.IntegerField(min_value=1, max_value=10_000)
+    etag = serializers.CharField()
+    sha256 = serializers.CharField(help_text="Base64 SHA-256 of the part, as signed.")
+
+
+class CompletedPartsSerializer(serializers.Serializer):
+    """Every part of a multipart upload, or nothing for a single upload."""
+
+    parts = CompletedPartSerializer(many=True, min_length=1, required=False)
+
+
 class VersionUploadSerializer(serializers.Serializer):
-    """Validate the size and SHA-256 digest of a new version."""
+    """Validate the size and hash of a new version."""
 
     size = serializers.IntegerField(min_value=0)
     upload_hash = serializers.RegexField(r"\A[0-9a-f]{64}\Z")
+    base_version = serializers.IntegerField(
+        min_value=0,
+        required=False,
+        help_text=(
+            "The content version that the new content replaces. Another current version "
+            "refuses the reservation with version_conflict."
+        ),
+    )
+    part_size = PartSizeField()
 
     def validate_size(self, value):
         """Apply the same upload limit as for new files."""
@@ -252,10 +353,19 @@ class VersionUploadConfirmationSerializer(serializers.Serializer):
     upload_token = serializers.CharField()
 
 
-class VersionUploadPolicySerializer(VersionUploadConfirmationSerializer):
-    """Return the signed PUT URL and the token for confirmation."""
+class VersionUploadEndedSerializer(VersionUploadConfirmationSerializer, CompletedPartsSerializer):
+    """Confirm a pending upload, with its parts if it is a multipart one."""
 
-    policy = serializers.URLField()
+
+class VersionPartsToSignSerializer(VersionUploadConfirmationSerializer, PartsToSignSerializer):
+    """Ask for the URLs of a batch of parts of a version upload."""
+
+
+class VersionUploadPolicySerializer(VersionUploadConfirmationSerializer):
+    """Return the token for confirmation and how to upload: a signed PUT URL or parts."""
+
+    policy = serializers.URLField(required=False)
+    upload = MultipartUploadSerializer(required=False)
 
 
 class ItemVersionSerializer(serializers.ModelSerializer):
@@ -280,6 +390,7 @@ class ItemVersionSerializer(serializers.ModelSerializer):
         model = models.ItemVersion
         fields = [
             "id",
+            "rank",
             "created_at",
             "filename",
             "mimetype",
@@ -340,14 +451,62 @@ class ItemListSerializer(serializers.ListSerializer):
     """Serialize a list of items, reading what can be read at once for all of them."""
 
     def to_representation(self, data):
-        """Read the number of accesses of all the items from the cache at once."""
+        """Read the accesses, content versions and locks of all the items at once."""
         items = list(data.all() if hasattr(data, "all") else data)
         if "nb_accesses" in self.child.fields:
             models.Item.prefetch_nb_accesses(items)
+        if "content_version" in self.child.fields:
+            models.Item.prefetch_content_versions(items)
+        if "is_locked" in self.child.fields:
+            files = [item for item in items if item.type == models.ItemTypeChoices.FILE]
+            locked = LockService.locked_ids(files)
+            for item in files:
+                # pylint: disable-next=protected-access
+                item._is_locked = item.id in locked  # noqa: SLF001
         return super().to_representation(items)
 
 
-class ListItemSerializer(serializers.ModelSerializer):
+class SyncFieldsMixin:
+    """The fields a sync client reads to compare an item with its local copy."""
+
+    def get_content_hash(self, item) -> str | None:
+        """
+        Return the content hash of the blob the item serves. An item only moves to another
+        blob once that content is complete, so the hash always names the bytes a download
+        returns. A large blob created before the content hash has none until a task reads
+        it: a sync client asking for it starts that task.
+        """
+        if item.blob_id is None:
+            return None
+        if item.blob.content_hash is None and self.context.get("request_content_hashes"):
+            blobs.request_content_hash(item.blob_id)
+        return item.blob.content_hash
+
+    def get_content_version(self, item) -> int | None:
+        """
+        Return the rank of the file's current version, read for a whole page at once by
+        the list serializer. A file whose upload has not ended has none, nor has a folder.
+        """
+        return item.content_version
+
+    def get_parent_id(self, item) -> str | None:
+        """Read the parent from the path, whose labels are the ids of the ancestors."""
+        if len(item.path) < 2:
+            return None
+        return str(item.path[-2])
+
+    def get_is_locked(self, item) -> bool:
+        """Only a file can be open in an online editor."""
+        if item.type != models.ItemTypeChoices.FILE:
+            return False
+        # Read for a whole page at once by the list serializer.
+        locked = getattr(item, "_is_locked", None)
+        if locked is None:
+            return LockService(item).is_locked()
+        return locked
+
+
+class ListItemSerializer(SyncFieldsMixin, serializers.ModelSerializer):
     """Serialize items with limited fields for display in lists."""
 
     abilities = serializers.SerializerMethodField(read_only=True)
@@ -362,6 +521,26 @@ class ListItemSerializer(serializers.ModelSerializer):
     is_wopi_supported = serializers.SerializerMethodField()
     target = RestrictionTargetSerializer(read_only=True, allow_null=True)
     has_link_password = serializers.SerializerMethodField()
+    content_hash = serializers.SerializerMethodField(
+        help_text=(
+            "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of "
+            "the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its "
+            "local copy without downloading. Null for a folder, for content not stored as a "
+            "blob, and for a large file until Drive has computed it."
+        )
+    )
+    content_version = serializers.SerializerMethodField(
+        help_text=(
+            "Rank of the file's current version: every new content adds a version, so a sync "
+            "client knows the content changed when this number grows."
+        )
+    )
+    parent_id = serializers.SerializerMethodField(
+        help_text="Identifier of the parent item, null at the top of a tree."
+    )
+    is_locked = serializers.SerializerMethodField(
+        help_text="Whether an online editor holds the file open (WOPI lock)."
+    )
 
     class Meta:
         model = models.Item
@@ -399,6 +578,10 @@ class ListItemSerializer(serializers.ModelSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "description",
             "deleted_at",
             "hard_delete_at",
@@ -435,6 +618,10 @@ class ListItemSerializer(serializers.ModelSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "description",
             "deleted_at",
             "hard_delete_at",
@@ -621,6 +808,84 @@ class ListItemLightSerializer(ListItemSerializer):
         ]
 
 
+class SyncItemSerializer(SyncFieldsMixin, serializers.ModelSerializer):
+    """
+    Serialize an item for a sync client: what it needs to place the item on disk, compare
+    its content and know what the user may do with it, and nothing for display. The item
+    list fields cost most of a page of thousands of items (links, favorites, counts).
+    """
+
+    # The abilities a sync client acts on, out of all those Drive computes.
+    SYNC_ABILITIES = ("children_create", "update", "move", "destroy")
+
+    abilities = serializers.SerializerMethodField(read_only=True)
+    user_role = serializers.SerializerMethodField()
+    target = RestrictionTargetSerializer(read_only=True, allow_null=True)
+    content_hash = serializers.SerializerMethodField()
+    content_version = serializers.SerializerMethodField()
+    parent_id = serializers.SerializerMethodField()
+    is_locked = serializers.SerializerMethodField()
+    # Who added the item, for the "Toto added X" a sync client shows about a new item.
+    creator = UserLightSerializer(read_only=True)
+
+    class Meta:
+        model = models.Item
+        list_serializer_class = ItemListSerializer
+        fields = [
+            "id",
+            "parent_id",
+            "type",
+            "title",
+            "size",
+            "mimetype",
+            "content_hash",
+            "content_version",
+            "upload_state",
+            "target",
+            "is_locked",
+            "user_role",
+            "abilities",
+            "creator",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+    def to_representation(self, instance):
+        """The user's role depends on the links of the ancestors, read once for the page."""
+        paths_links_mapping = self.context.get("paths_links_mapping")
+        if paths_links_mapping is not None:
+            links = paths_links_mapping.get(str(instance.path[:-1]), [])
+            instance.ancestors_link_definition = models.get_equivalent_link_definition(links)
+        return super().to_representation(instance)
+
+    def get_abilities(self, item) -> dict:
+        """Return the abilities a sync client acts on."""
+        request = self.context.get("request")
+        if not request:
+            return {}
+        abilities = item.get_abilities(request.user)
+        return {name: abilities[name] for name in self.SYNC_ABILITIES}
+
+    def get_user_role(self, item):
+        """
+        Return the role of the user on the item, ancestors included. A user who reaches the
+        item by its link only has no access: the link's role is theirs, since the sync
+        contract always gives a role.
+        """
+        request = self.context.get("request")
+        if not request:
+            return None
+        return item.get_role(request.user) or link_role(item)
+
+
+def link_role(item):
+    """The role the link of an item gives, none when the link is restricted."""
+    if item.computed_link_reach in (None, LinkReachChoices.RESTRICTED):
+        return None
+    return item.computed_link_role
+
+
 class SearchItemSerializer(ListItemSerializer):
     """Serialize items for search."""
 
@@ -634,6 +899,8 @@ class SearchItemSerializer(ListItemSerializer):
 
 class ItemSerializer(ListItemSerializer):
     """Serialize items with all fields for display in detail views."""
+
+    opened_on_computers = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = models.Item
@@ -670,12 +937,17 @@ class ItemSerializer(ListItemSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "description",
             "deleted_at",
             "hard_delete_at",
             "is_wopi_supported",
             "quota_excluded",
             "source",
+            "opened_on_computers",
         ]
         read_only_fields = [
             "id",
@@ -706,11 +978,33 @@ class ItemSerializer(ListItemSerializer):
             "mimetype",
             "main_workspace",
             "size",
+            "content_hash",
+            "content_version",
+            "parent_id",
+            "is_locked",
             "deleted_at",
             "hard_delete_at",
             "is_wopi_supported",
             "quota_excluded",
             "source",
+            "opened_on_computers",
+        ]
+
+    def get_opened_on_computers(self, item):
+        """
+        Who has the file open in an office suite on a computer (advisory locks of the desktop
+        client, not expired): the web says so before opening the online editor.
+        """
+        if item.type != models.ItemTypeChoices.FILE:
+            return []
+        presences = models.Presence.objects.live().filter(item=item).select_related("user")
+        return [
+            {
+                "user_id": str(presence.user_id),
+                "full_name": presence.user.full_name or presence.user.email,
+                "expires_at": presence.expires_at,
+            }
+            for presence in presences.order_by("created_at")
         ]
 
     def create(self, validated_data):
@@ -774,6 +1068,10 @@ class CreateItemSerializer(ItemSerializer):
         r"^[0-9a-f]{64}$", required=False, allow_null=True, write_only=True
     )
     upload_challenge = UploadChallengeRangeSerializer(read_only=True, allow_null=True)
+    part_size = PartSizeField()
+    upload = serializers.SerializerMethodField(
+        help_text="How to upload a file created with part_size: parts instead of a policy."
+    )
 
     class Meta:
         model = models.Item
@@ -812,6 +1110,8 @@ class CreateItemSerializer(ItemSerializer):
             "extension",
             "upload_hash",
             "upload_challenge",
+            "part_size",
+            "upload",
         ]
         read_only_fields = [
             "abilities",
@@ -938,11 +1238,21 @@ class CreateItemSerializer(ItemSerializer):
         if item.type != models.ItemTypeChoices.FILE:
             return None
 
+        # A multipart upload signs its parts instead.
+        if getattr(item, "upload", None):
+            return None
+
         # A file from a template has its content, in any state that its blob gives it.
         if item.upload_state != models.ItemUploadStateChoices.PENDING:
             return None
 
         return utils.generate_upload_policy(item)
+
+    @extend_schema_field(MultipartUploadSerializer(allow_null=True))
+    def get_upload(self, item):
+        """Describe the multipart upload of a file created with part_size."""
+        upload = getattr(item, "upload", None)
+        return MultipartUploadSerializer(upload).data if upload else None
 
     def get_numchild(self, _item):
         """On creation, an item can not have children, return directly 0"""
@@ -1078,6 +1388,28 @@ class LinkItemSerializer(serializers.ModelSerializer):
             instance.set_link_password(validated_data.pop("link_password"))
             password_fields = ["link_password"]
         return save_item_fields(instance, validated_data, *password_fields)
+
+
+class SyncConfigurationSerializer(serializers.ModelSerializer):
+    """Whether an item may be synced to computers, and what above it already forbids it."""
+
+    sync_forbidden = serializers.BooleanField(required=True)
+    forbidden_by = serializers.SerializerMethodField(
+        help_text="The closest item above this one that forbids syncing, or null."
+    )
+
+    class Meta:
+        model = models.Item
+        fields = ["sync_forbidden", "forbidden_by"]
+
+    def get_forbidden_by(self, item) -> dict | None:
+        """Return the item above that forbids syncing, for the user to go and change it."""
+        above = sync_forbidden.forbidding_item(item)
+        return {"id": str(above.pk), "title": above.title} if above is not None else None
+
+    def update(self, instance, validated_data):
+        """Write that field only."""
+        return save_item_fields(instance, validated_data)
 
 
 class LinkPasswordSerializer(serializers.Serializer):

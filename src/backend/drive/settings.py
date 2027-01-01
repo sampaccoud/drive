@@ -11,8 +11,6 @@ https://docs.djangoproject.com/en/3.1/ref/settings/
 """
 
 import os
-import stat
-import tempfile
 import tomllib
 from socket import gethostbyname, gethostname
 
@@ -1609,6 +1607,110 @@ class Base(Configuration):
         environ_prefix=None,
     )
 
+    # Days that the change log of the sync API keeps its entries. A sync client offline for
+    # longer lists its roots again.
+    SYNC_CHANGELOG_RETENTION_DAYS = values.PositiveIntegerValue(
+        30, environ_name="SYNC_CHANGELOG_RETENTION_DAYS", environ_prefix=None
+    )
+    SYNC_CHANGELOG_PURGE_SCHEDULE = values.Value(
+        None, environ_name="SYNC_CHANGELOG_PURGE_SCHEDULE", environ_prefix=None
+    )
+
+    # DPoP (RFC 9449) on the external API: "off" (Bearer tokens only, as before), "allowed"
+    # (a DPoP-bound token must come with its proof, plain Bearer tokens still work) or
+    # "required" (every token must be DPoP-bound and come with its proof).
+    EXTERNAL_API_DPOP = values.Value(
+        "allowed", environ_name="EXTERNAL_API_DPOP", environ_prefix=None
+    )
+    # How long a DPoP proof is accepted after it was made, in seconds; its jti is kept twice
+    # as long to refuse a replay.
+    EXTERNAL_API_DPOP_PROOF_MAX_AGE = values.PositiveIntegerValue(
+        120, environ_name="EXTERNAL_API_DPOP_PROOF_MAX_AGE", environ_prefix=None
+    )
+
+    # Desktop client (Drive Desktop): the public settings it reads from config/.
+    DESKTOP_ENABLED = values.BooleanValue(
+        False, environ_name="DESKTOP_ENABLED", environ_prefix=None
+    )
+    # "direct": the client signs in at the identity provider itself (OIDC public client,
+    # PKCE, DPoP); "drive": through Drive (a separate La Suite workstream).
+    DESKTOP_AUTH_MODE = values.Value(
+        "direct", environ_name="DESKTOP_AUTH_MODE", environ_prefix=None
+    )
+    DESKTOP_CLIENT_ID = values.Value(None, environ_name="DESKTOP_CLIENT_ID", environ_prefix=None)
+    # Default to the endpoints Drive itself uses at the identity provider.
+    DESKTOP_AUTHORIZE_URL = values.Value(
+        None, environ_name="DESKTOP_AUTHORIZE_URL", environ_prefix=None
+    )
+    DESKTOP_TOKEN_URL = values.Value(None, environ_name="DESKTOP_TOKEN_URL", environ_prefix=None)
+    # "all": every token bound to the device key; "refresh": only the refresh token.
+    DESKTOP_DPOP = values.Value("all", environ_name="DESKTOP_DPOP", environ_prefix=None)
+    DESKTOP_LOOPBACK_HOST = values.Value(
+        "127.0.0.1", environ_name="DESKTOP_LOOPBACK_HOST", environ_prefix=None
+    )
+    # Older clients must update before syncing; empty for no minimum.
+    DESKTOP_MIN_VERSION = values.Value("", environ_name="DESKTOP_MIN_VERSION", environ_prefix=None)
+    # Whether a device without a TPM or Secure Enclave may sign in with a software key.
+    DESKTOP_SOFTWARE_KEYS_ALLOWED = values.BooleanValue(
+        True, environ_name="DESKTOP_SOFTWARE_KEYS_ALLOWED", environ_prefix=None
+    )
+    # Seconds an advisory lock "open on a computer" lasts without renewal (clients renew every
+    # 5 minutes while the document is open).
+    DESKTOP_PRESENCE_TTL = values.PositiveIntegerValue(
+        900, environ_name="DESKTOP_PRESENCE_TTL", environ_prefix=None
+    )
+    # "My devices" in Accounts; None when the instance has no device management.
+    DEVICES_URL = values.Value(None, environ_name="DEVICES_URL", environ_prefix=None)
+    # Where desktop clients find their update manifest (Tauri's `latest.json`): the project's
+    # releases, or the instance's own server to hold back or pin a version; empty turns
+    # automatic updates off.
+    DESKTOP_UPDATE_URL = values.Value("", environ_name="DESKTOP_UPDATE_URL", environ_prefix=None)
+    # Releases run from this Drive (sprint 6): it serves `desktop/latest.json`, the newest
+    # release an administrator approved, and DESKTOP_UPDATE_URL points to it unless set.
+    DESKTOP_RELEASES_MANAGED = values.BooleanValue(
+        False, environ_name="DESKTOP_RELEASES_MANAGED", environ_prefix=None
+    )
+    # The publisher's manifest the releases come from (Workspace Commons' or the
+    # organisation's own), read by `fetch_desktop_releases`.
+    DESKTOP_RELEASES_SOURCE_URL = values.Value(
+        "", environ_name="DESKTOP_RELEASES_SOURCE_URL", environ_prefix=None
+    )
+    # Approve a release as soon as it comes in (off: an administrator approves each one).
+    DESKTOP_RELEASES_AUTO_APPROVE = values.BooleanValue(
+        False, environ_name="DESKTOP_RELEASES_AUTO_APPROVE", environ_prefix=None
+    )
+    DESKTOP_RELEASES_FETCH_SCHEDULE = values.Value(
+        None, environ_name="DESKTOP_RELEASES_FETCH_SCHEDULE", environ_prefix=None
+    )
+    # A computer that has not synced for this many days: its user gets an email (again at
+    # 30 days, then no more), by `desktop_devices`, run daily (DESKTOP_DEVICES_SCHEDULE).
+    DESKTOP_SILENT_DAYS = values.PositiveIntegerValue(
+        7, environ_name="DESKTOP_SILENT_DAYS", environ_prefix=None
+    )
+    # A device not seen for this many days is deleted.
+    DESKTOP_DEVICE_RETENTION_DAYS = values.PositiveIntegerValue(
+        90, environ_name="DESKTOP_DEVICE_RETENTION_DAYS", environ_prefix=None
+    )
+    DESKTOP_DEVICES_SCHEDULE = values.Value(
+        None, environ_name="DESKTOP_DEVICES_SCHEDULE", environ_prefix=None
+    )
+    # The public key its manifest is signed with (minisign, as `tauri signer generate` prints
+    # it). Only the clients built to trust their Drive's key use it; the others are locked to
+    # the key built into them, and check for no update when this one is another. Empty: every
+    # client trusts its own.
+    DESKTOP_UPDATE_PUBLIC_KEY = values.Value(
+        "", environ_name="DESKTOP_UPDATE_PUBLIC_KEY", environ_prefix=None
+    )
+    # The longest a stream stays open, in seconds, even with a longer-lived token: the
+    # client reconnects, and the token and its scope are checked again.
+    SYNC_EVENTS_MAX_DURATION = values.PositiveIntegerValue(
+        3600, environ_name="SYNC_EVENTS_MAX_DURATION", environ_prefix=None
+    )
+    # The streams one user may hold in one process: the oldest is closed for a new one.
+    SYNC_EVENTS_MAX_PER_USER = values.PositiveIntegerValue(
+        20, environ_name="SYNC_EVENTS_MAX_PER_USER", environ_prefix=None
+    )
+
     # External API Configuration
     # Configure available routes and actions for external_api endpoints
     EXTERNAL_API = values.DictValue(
@@ -1628,6 +1730,10 @@ class Base(Configuration):
             "item_version": {
                 "enabled": False,
                 "actions": [],
+            },
+            "sync": {
+                "enabled": False,
+                "actions": ["changes", "tree", "events", "device"],
             },
             "users": {
                 "enabled": True,
@@ -1726,6 +1832,17 @@ class Base(Configuration):
                 "propagate": False,
             },
             "django.request": {
+                "handlers": ["null"],
+                "propagate": False,
+            },
+            # uvicorn's own logs, as JSON like the others. Its access log is off
+            # (--no-access-log): the request logs of django-structlog are the access log.
+            "uvicorn": {
+                "handlers": ["console"],
+                "level": "INFO",
+                "propagate": False,
+            },
+            "uvicorn.access": {
                 "handlers": ["null"],
                 "propagate": False,
             },
@@ -1948,14 +2065,6 @@ class Base(Configuration):
         environ_name="PROMETHEUS_BUSINESS_METRICS_STATEMENT_TIMEOUT",
         environ_prefix=None,
     )
-    # gunicorn runs several worker processes, and a scrape is answered by one of
-    # them: they all write their numbers to this directory so that whichever
-    # answers can add them up. Defaults to a directory of the system's temporary
-    # directory, named after the user running the application.
-    PROMETHEUS_MULTIPROC_DIR = values.Value(
-        None, environ_name="PROMETHEUS_MULTIPROC_DIR", environ_prefix=None
-    )
-
     # Storage compute
     STORAGE_COMPUTE_BACKEND = values.Value(
         "core.storage.creator_storage_compute_backend.CreatorStorageComputeBackend",
@@ -2032,29 +2141,6 @@ class Base(Configuration):
         if not cls.PROMETHEUS_API_KEY:
             # fail closed: without a key the endpoint would answer to anybody
             raise ValueError("PROMETHEUS_METRICS_ENABLED requires PROMETHEUS_API_KEY to be set.")
-
-        # prometheus_client decides whether the workers share their numbers
-        # when it is first imported, by looking for this variable in the
-        # environment of the process: a setting alone would come too late.
-        multiproc_dir = cls.PROMETHEUS_MULTIPROC_DIR or os.path.join(
-            tempfile.gettempdir(), f"drive-prometheus-{os.getuid()}"
-        )
-        try:
-            os.makedirs(multiproc_dir, mode=0o700, exist_ok=True)
-            stat_result = os.lstat(multiproc_dir)
-        except OSError as error:
-            raise ValueError(
-                f"PROMETHEUS_MULTIPROC_DIR ({multiproc_dir}) cannot be created: {error}"
-            ) from error
-        # A shared temporary directory is writable by every local user: refuse a
-        # directory somebody else prepared, or a link to somewhere else.
-        if not stat.S_ISDIR(stat_result.st_mode) or stat_result.st_uid != os.getuid():
-            raise ValueError(
-                f"PROMETHEUS_MULTIPROC_DIR ({multiproc_dir}) must be a directory "
-                "owned by the user running the application."
-            )
-        cls.PROMETHEUS_MULTIPROC_DIR = multiproc_dir
-        os.environ["PROMETHEUS_MULTIPROC_DIR"] = multiproc_dir
 
         # Edited in place: post_setup runs once the settings have been handed to
         # Django, which only sees the objects it already holds.

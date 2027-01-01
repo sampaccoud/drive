@@ -13,6 +13,15 @@ pytestmark = pytest.mark.django_db
 # # pylint: disable=duplicate-code
 
 
+@pytest.fixture(autouse=True)
+def no_conversion_server(settings):
+    """
+    Run without a conversion server: the item factory names a file at random, and a legacy
+    office extension would make the convert ability depend on chance.
+    """
+    settings.WOPI_ONLYOFFICE_CONVERT_JWT_SECRET = None
+
+
 def test_models_sub_item_abilities_downgraded():
     """
     Check that the abilities on a sub item created by a user, are downgraded if its role
@@ -62,6 +71,7 @@ def test_models_sub_item_abilities_downgraded():
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {
             "authenticated": ["reader", "editor"],
             "public": ["reader", "editor"],
@@ -105,6 +115,7 @@ def test_models_sub_item_abilities_downgraded():
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {
             "authenticated": ["reader", "editor"],
             "public": ["reader", "editor"],
@@ -172,6 +183,7 @@ def test_models_items_root_get_abilities_owner(
         "invite_owner": True,
         "leave": False,
         "link_configuration": True,
+        "sync_configuration": False,
         "link_select_options": link_select_options,
         "media_auth": True,
         "download": True,
@@ -211,6 +223,7 @@ def test_models_items_root_get_abilities_owner(
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {},
         "media_auth": False,
         "download": False,
@@ -277,6 +290,7 @@ def test_models_items_root_get_abilities_administrator(
         "invite_owner": False,
         "leave": False,
         "link_configuration": True,
+        "sync_configuration": False,
         "link_select_options": link_select_options,
         "media_auth": True,
         "download": True,
@@ -354,6 +368,7 @@ def test_models_items_root_get_abilities_editor_user(
         "invite_owner": False,
         "leave": True,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": link_select_options,
         "media_auth": True,
         "download": True,
@@ -417,6 +432,7 @@ def test_models_items_root_get_abilities_reader_user(
         "invite_owner": False,
         "leave": True,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": link_select_options,
         "media_auth": True,
         "download": True,

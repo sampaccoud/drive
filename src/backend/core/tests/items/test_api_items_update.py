@@ -196,6 +196,7 @@ def test_api_items_update_anonymous_or_authenticated_unrelated(is_authenticated,
             "link_role",
             "numchild",
             "path",
+            "parent_id",
             "type",
             "upload_state",
         ]:
@@ -331,6 +332,7 @@ def test_api_items_update_authenticated_editor_administrator_or_owner(
             "nb_accesses",
             "numchild",
             "path",
+            "parent_id",
             "type",
             "upload_state",
         ]:

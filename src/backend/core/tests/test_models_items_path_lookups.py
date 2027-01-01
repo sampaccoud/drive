@@ -229,9 +229,20 @@ def test_models_items_prefetch_nb_accesses(tree, django_assert_num_queries):
     cache_get_many.assert_called_once()
     with django_assert_num_queries(0):
         assert items[0].nb_accesses == 7
-    # Items missing from the cache still compute their number of accesses
+
+
+def test_models_items_prefetch_nb_accesses_counts_misses_at_once(tree, django_assert_num_queries):
+    """The items missing from the cache should be counted in one query, and cached."""
     factories.UserItemAccessFactory(item=tree["root"])
-    assert items[1].nb_accesses == 1
+    items = [tree["parent"], tree["child"]]
+    cache.delete_many([item.get_nb_accesses_cache_key() for item in items])
+
+    with django_assert_num_queries(1):
+        models.Item.prefetch_nb_accesses(items)
+
+    with django_assert_num_queries(0):
+        assert [item.nb_accesses for item in items] == [1, 1]
+    assert cache.get(items[1].get_nb_accesses_cache_key()) == 1
 
 
 def test_models_items_serializer_fetches_wopi_configuration_once():

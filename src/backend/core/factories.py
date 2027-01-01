@@ -2,6 +2,8 @@
 Core application factories
 """
 
+import hashlib
+import uuid
 import secrets
 from io import BytesIO
 
@@ -64,6 +66,14 @@ class BlobFactory(factory.django.DjangoModelFactory):
     # A sequence collides between the xdist workers.
     hash = factory.LazyFunction(lambda: secrets.token_hex(32))
     size = factory.fuzzy.FuzzyInteger(1, 10**9)
+    # As the migration gives it: computed from the hash for a content of one block only.
+    content_hash = factory.LazyAttribute(
+        lambda blob: (
+            hashlib.sha256(bytes.fromhex(blob.hash)).hexdigest()
+            if blob.size <= 16 * 1024 * 1024
+            else None
+        )
+    )
 
 
 class ItemFactory(factory.django.DjangoModelFactory):
@@ -212,3 +222,16 @@ class InvitationFactory(factory.django.DjangoModelFactory):
     item = factory.SubFactory(ItemFactory)
     role = factory.fuzzy.FuzzyChoice([role[0] for role in RoleChoices.choices])
     issuer = factory.SubFactory(UserFactory)
+
+
+class DeviceFactory(factory.django.DjangoModelFactory):
+    """A desktop device of a user."""
+
+    class Meta:
+        model = models.Device
+
+    user = factory.SubFactory(UserFactory)
+    device_id = factory.LazyFunction(lambda: str(uuid.uuid4()))
+    system = "Windows"
+    system_version = "11"
+    app_version = "0.2.0"

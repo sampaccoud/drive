@@ -13,6 +13,7 @@ import { LANGUAGES } from "@/features/i18n/conf";
 import { AnonymousCTA } from "../anonymous-cta/AnonymousCTA";
 import { useTranslation } from "react-i18next";
 import { useClipboard } from "@/hooks/useCopyToClipboard";
+import { useConfig } from "@/features/config/ConfigProvider";
 
 export const UserProfile = () => {
   const { user } = useAuth();
@@ -22,7 +23,12 @@ export const UserProfile = () => {
         <UserMenu
           user={user}
           logout={logout}
-          actions={<LanguagePickerUserMenu />}
+          actions={
+            <>
+              <LanguagePickerUserMenu />
+              <DevicesLink />
+            </>
+          }
         />
       ) : (
         <>
@@ -31,6 +37,26 @@ export const UserProfile = () => {
         </>
       )}
     </div>
+  );
+};
+
+/** "My devices", when Drive Desktop may sign in to this Drive (sprint 6, T094). */
+const DevicesLink = () => {
+  const { t } = useTranslation();
+  const { config } = useConfig();
+  if (!config.DESKTOP_ENABLED || !config.DEVICES_URL) {
+    return null;
+  }
+  return (
+    <Button
+      variant="tertiary"
+      size="small"
+      icon={<Icon name="computer" size={IconSize.SMALL} />}
+      href={config.DEVICES_URL}
+      data-testid="user-menu-devices"
+    >
+      {t("devices.menu")}
+    </Button>
   );
 };
 

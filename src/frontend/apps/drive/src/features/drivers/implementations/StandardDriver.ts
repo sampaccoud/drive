@@ -17,6 +17,7 @@ import {
   DTOBatchShare,
   DTOCreateAccess,
   DTOUpdateLinkConfiguration,
+  DTOUpdateSyncConfiguration,
 } from "../DTOs/AccessesDTO";
 import { DTOUpdateAccess } from "../DTOs/AccessesDTO";
 import {
@@ -32,6 +33,7 @@ import {
   UserLight,
   VersionUploadPolicy,
   WopiInfo,
+  SyncConfiguration,
 } from "../types";
 import { DTODeleteAccess } from "../DTOs/AccessesDTO";
 import { convertFiltersToQueryParams } from "@/features/explorer/components/filters/filterUtils";
@@ -241,6 +243,27 @@ export class StandardDriver extends Driver {
       method: "PUT",
       body: JSON.stringify(rest),
     });
+  }
+
+  async getSyncConfiguration(itemId: string): Promise<SyncConfiguration> {
+    // Read for an option few people use: refused, the option is not there, nothing more.
+    const response = await fetchAPI(
+      `items/${itemId}/sync-configuration/`,
+      undefined,
+      { redirectOn40x: false },
+    );
+    return response.json();
+  }
+
+  async updateSyncConfiguration({
+    itemId,
+    ...payload
+  }: DTOUpdateSyncConfiguration): Promise<SyncConfiguration> {
+    const response = await fetchAPI(`items/${itemId}/sync-configuration/`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    return response.json();
   }
 
   async updateAccess({

@@ -22,6 +22,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models.expressions import RawSQL
+from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.html import format_html
@@ -370,7 +371,12 @@ class User(AbstractBaseUser, BaseModel, auth_models.PermissionsMixin):
 
         ItemAccess.objects.bulk_create(
             [
-                ItemAccess(user=self, item=invitation.item, role=invitation.role)
+                ItemAccess(
+                    user=self,
+                    item=invitation.item,
+                    role=invitation.role,
+                    granted_by_id=invitation.issuer_id,
+                )
                 for invitation in valid_invitations
             ]
         )
@@ -1332,9 +1338,25 @@ class ItemManager(TreeManager.from_queryset(ItemQuerySet)):
 
 
 class Blob(BaseModel):
-    """Store a file content once, under the SHA-256 hash of this content."""
+    """
+    Store a file content once. The content hash names the content whatever the upload: the
+    SHA-256 of the SHA-256 digests of its 16 MiB blocks. The storage keeps the content under
+    hash: its plain SHA-256, or its content hash when the upload gives no plain SHA-256
+    (multipart).
+    """
 
     hash = models.CharField(_("hash"), max_length=64, unique=True)
+    content_hash = models.CharField(
+        _("content hash"),
+        max_length=64,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=_(
+            "SHA-256 of the SHA-256 digests of the 16 MiB blocks of the content, or empty "
+            "until a task computes it for a large file."
+        ),
+    )
     size = models.BigIntegerField(_("size"))
     upload_state = models.CharField(
         max_length=25,
@@ -1470,6 +1492,23 @@ class Item(TreeModel, BaseModel):
             "or the client_id of the resource server that created it."
         ),
     )
+    sync_forbidden = models.BooleanField(
+        default=False,
+        # In the database too: a server not updated yet still creates items without it.
+        db_default=False,
+        help_text=_(
+            "Nobody may sync this item, or what it contains, to a computer. It stays in Drive "
+            "on the web."
+        ),
+    )
+    sync_xid = models.BigIntegerField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=_(
+            "Transaction of the last change a sync client sees, set by a database trigger."
+        ),
+    )
 
     label_size = 7
 
@@ -1498,6 +1537,14 @@ class Item(TreeModel, BaseModel):
         ]
         indexes = [
             GistIndex(fields=["path"]),
+            # Finds the items kept off computers in the scope of a sync client.
+            GistIndex(
+                fields=["path"],
+                condition=models.Q(sync_forbidden=True),
+                name="item_sync_forbidden_path_idx",
+            ),
+            # Finds the changes since a cursor of a sync client.
+            models.Index(fields=["sync_xid"], name="drive_item_sync_xid_idx"),
             models.Index(NLevel(models.F("path")), name="drive_item_path_nlevel_idx"),
             # Finds the children of an item, see ParentPath.
             models.Index(ParentPath(models.F("path")), name="item_parent_path_idx"),
@@ -1705,7 +1752,51 @@ class Item(TreeModel, BaseModel):
         for cache_key, nb_accesses in cache.get_many(list(items_by_cache_key)).items():
             if nb_accesses is not None:
                 # pylint: disable-next=protected-access
-                items_by_cache_key[cache_key]._nb_accesses = nb_accesses  # noqa: SLF001
+                items_by_cache_key.pop(cache_key)._nb_accesses = nb_accesses  # noqa: SLF001
+        # The items missing from the cache are counted together, not one query each.
+        if items_by_cache_key:
+            counts = get_permissions_backend().effective_accesses_counts(
+                list(items_by_cache_key.values())
+            )
+            for item in items_by_cache_key.values():
+                # pylint: disable-next=protected-access
+                item._nb_accesses = counts[item.pk]  # noqa: SLF001
+            cache.set_many({key: counts[item.pk] for key, item in items_by_cache_key.items()})
+
+    @classmethod
+    def prefetch_content_versions(cls, items):
+        """
+        Read the content version of many files in one query. Each file costs one backward
+        probe of the (item, rank) index, however many versions it has.
+        """
+        files = {
+            item.pk: item
+            for item in items
+            if item.type == ItemTypeChoices.FILE and not hasattr(item, "_content_version")
+        }
+        if not files:
+            return
+        current_rank = (
+            ItemVersion.objects.filter(item=models.OuterRef("pk")).order_by("-rank").values("rank")
+        )
+        ranks = (
+            cls.objects.filter(pk__in=files)
+            .order_by()
+            .annotate(rank=models.Subquery(current_rank[:1]))
+        )
+        for pk, rank in ranks.values_list("pk", "rank"):
+            # pylint: disable-next=protected-access
+            files[pk]._content_version = rank  # noqa: SLF001
+
+    @property
+    def content_version(self):
+        """Return the rank of the current version, null for a folder or a file not uploaded."""
+        try:
+            return self._content_version
+        except AttributeError:
+            if self.type != ItemTypeChoices.FILE:
+                return None
+            return self.versions.values_list("rank", flat=True).first()
 
     @property
     def nb_accesses(self):
@@ -1963,13 +2054,14 @@ class Item(TreeModel, BaseModel):
         """Compute and return abilities for a given user on the item."""
         return get_permissions_backend().abilities(user, self)
 
-    def send_email(self, subject, emails, context=None, language=None):
+    def send_email(self, subject, emails, context=None, language=None, link=None):
         """Generate and send email from a template."""
         base_url = get_email_base_url()
         context = {
             **(context or {}),
             "item": self,
-            "link": (
+            "link": link
+            or (
                 f"{base_url}/explorer/items/files/{self.id}/"
                 if self.type == ItemTypeChoices.FILE
                 else f"{base_url}/explorer/items/{self.id}/"
@@ -2006,6 +2098,51 @@ class Item(TreeModel, BaseModel):
             )
 
         self.send_email(subject, [email], context, language)
+
+    def trash_recipients(self, user):
+        """
+        Who hears of `user` sending the item to the trash: its owners and administrators,
+        by a user access on the item or on a folder above it, `user` excepted. A team's
+        members are not known here.
+        """
+        return list(
+            User.objects.filter(
+                itemaccess__item__path__ancestors=self.path,
+                itemaccess__role__in=PRIVILEGED_ROLES,
+                is_active=True,
+            )
+            .exclude(pk=user.pk)
+            .distinct()
+        )
+
+    def send_trashed_email(self, user):
+        """
+        Tells the item's owners and administrators that `user` sent it to the trash, and
+        that they can restore it there (decided 26 December 2026, for the desktop clients'
+        four states: deleting is a deliberate action in Drive).
+        """
+        sender = user.full_name or user.email
+        days = settings.TRASHBIN_CUTOFF_DAYS
+        link = f"{get_email_base_url()}/explorer/trash"
+        for recipient in self.trash_recipients(user):
+            language = recipient.language or get_language()
+            with override(language):
+                context = {
+                    "title": _("An item you manage was moved to the trash."),
+                    "message": format_html(
+                        _(
+                            "{sender} moved <strong>{title}</strong> to the trash. You can "
+                            "restore it from the trash for {days} days."
+                        ),
+                        sender=sender,
+                        title=self.title,
+                        days=days,
+                    ),
+                }
+                subject = _("{name} moved an item to the trash: {title}").format(
+                    name=sender, title=self.title
+                )
+            self.send_email(subject, [recipient.email], context, language, link=link)
 
     def _trash_subtree(self, user):
         """Mark the descendants trashed, following restrictions to the folders the user owns."""
@@ -2190,6 +2327,7 @@ class Item(TreeModel, BaseModel):
         self.save(update_fields=["deleted_at", "ancestors_deleted_at"])
 
         self._restore_subtree(current_deleted_at)
+        ItemChangeLog.record(self, ItemChangeLog.Kind.RESTORED)
 
         # Bring back the restriction trashed along the restricted folder. Restored
         # out of a trashed tree, the folder becomes a plain root instead.
@@ -2259,6 +2397,7 @@ class Item(TreeModel, BaseModel):
             self.path = str(self.id)
 
         self.save(update_fields=["path"])
+        ItemChangeLog.record(self, ItemChangeLog.Kind.MOVED, path=old_path)
 
         if self.type == ItemTypeChoices.FOLDER:
             # https://patshaughnessy.net/2017/12/14/manipulating-trees-using-sql-and-the-postgres-ltree-extension
@@ -2496,6 +2635,79 @@ class ItemAnalysis(BaseModel):
         return f"Scan {self.pk} of {self.item_id}"
 
 
+class ItemChangeLog(models.Model):
+    """
+    What the row of an item cannot tell a sync client: where it was before a move, its
+    restoration or purge, and the accesses granted or withdrawn on it. The transaction id
+    orders it with the rows of items, which a trigger stamps the same way.
+    """
+
+    class Kind(models.TextChoices):
+        """Describe the change."""
+
+        MOVED = "moved", _("Moved")
+        RESTORED = "restored", _("Restored")
+        PURGED = "purged", _("Purged")
+        ACCESS_ADDED = "access_added", _("Access added")
+        ACCESS_CHANGED = "access_changed", _("Access changed")
+        ACCESS_REMOVED = "access_removed", _("Access removed")
+        LINK_ADDED = "link_added", _("Link opened")
+        LINK_REMOVED = "link_removed", _("Link forgotten")
+        SYNC_CHANGED = "sync_changed", _("Sync allowed or forbidden")
+
+    id = models.BigAutoField(primary_key=True)
+    sync_xid = models.BigIntegerField(
+        db_default=Cast(
+            Cast(models.Func(function="pg_current_xact_id"), models.TextField()),
+            models.BigIntegerField(),
+        ),
+        db_index=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    item_id = models.UUIDField()
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    # The path of the item before a move or a purge: who could see it then.
+    path = PathField(null=True, blank=True)
+    user_id = models.UUIDField(null=True, blank=True)
+    team = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        db_table = "drive_item_change_log"
+        verbose_name = _("Item change")
+        verbose_name_plural = _("Item changes")
+
+    def __str__(self):
+        return f"{self.kind} {self.item_id}"
+
+    @classmethod
+    def record(cls, item, kind, *, path=None, user_id=None, team=""):
+        """Record a change of an item in the current transaction."""
+        return cls.objects.create(
+            item_id=item.pk,
+            kind=kind,
+            path=str(path if path is not None else item.path),
+            user_id=user_id,
+            team=team or "",
+        )
+
+
+class SyncLogPurge(models.Model):
+    """A purge of the change log: a cursor older than its horizon gets cursor_expired."""
+
+    purged_below = models.BigIntegerField(
+        help_text=_("Every change logged by a transaction below this id was deleted.")
+    )
+    purged_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "drive_sync_log_purge"
+        verbose_name = _("Change log purge")
+        verbose_name_plural = _("Change log purges")
+
+    def __str__(self):
+        return f"below {self.purged_below}"
+
+
 class BlobMigration(models.Model):
     """Keep the last attempt for each file, including attempts on busy or missing files."""
 
@@ -2657,6 +2869,15 @@ class ItemAccess(BaseModel):
     )
     team = models.CharField(max_length=100, blank=True)
     role = models.CharField(max_length=20, choices=RoleChoices.choices, default=RoleChoices.READER)
+    # Who shared the item with this user or team, for a sync client's "shared with you by".
+    # Empty for the accesses made before it was recorded and for an owner's own access.
+    granted_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
 
     objects = ItemAccessManager()
 
@@ -2928,3 +3149,140 @@ class Invitation(BaseModel):
             "partial_update": can_change,
             "retrieve": is_owner_or_admin,
         }
+
+
+class PresenceQuerySet(models.QuerySet):
+    """Presences that have not expired."""
+
+    def live(self):
+        """The presences not expired yet."""
+        return self.filter(expires_at__gt=timezone.now())
+
+
+class Presence(BaseModel):
+    """
+    An advisory lock "open on a computer": a desktop client sets it while a document is open
+    in an office suite on a PC (it sees the suite's lock file) and renews it every 5 minutes;
+    without renewal it expires after DESKTOP_PRESENCE_TTL seconds. It blocks nothing, and it is
+    no change of the item: it never bumps the item's sync position, so it stays out of the
+    sync change feed. One per item, user and device.
+    """
+
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="presences")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="presences")
+    # The token's session (`sid`): Keycloak's session, or the device Menshen names; else
+    # the thumbprint of the DPoP key the token is bound to.
+    device = models.CharField(_("device"), max_length=255)
+    expires_at = models.DateTimeField(_("expires at"))
+
+    objects = PresenceQuerySet.as_manager()
+
+    class Meta:
+        db_table = "drive_presence"
+        verbose_name = _("Presence on a computer")
+        verbose_name_plural = _("Presences on computers")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["item", "user", "device"],
+                name="unique_presence_item_user_device",
+                violation_error_message=_("A presence already exists for this item/user/device."),
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user!s} has item {self.item!s} open on {self.device}"
+
+
+class Device(BaseModel):
+    """
+    One desktop app signed in with one account on one computer (sprint 6, T094). It is known by
+    a random id the app makes the first time the account is signed in there: Drive never learns
+    the computer's name. The app reports its version, its system and its last sync; the admin
+    counts the versions and the silent devices, and the user gets an email when one of their
+    computers has not synced for DESKTOP_SILENT_DAYS days.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="devices")
+    device_id = models.CharField(_("device id"), max_length=64)
+    # What the token's device is (its session `sid`, else its DPoP key's thumbprint): a
+    # removed device's key is refused.
+    key = models.CharField(_("key"), max_length=255, blank=True)
+    system = models.CharField(_("system"), max_length=64, blank=True)
+    system_version = models.CharField(_("system version"), max_length=64, blank=True)
+    app_version = models.CharField(_("app version"), max_length=32, blank=True)
+    last_seen = models.DateTimeField(_("last seen"), default=timezone.now)
+    last_sync = models.DateTimeField(_("last sync"), null=True, blank=True)
+    sync_state = models.CharField(_("sync state"), max_length=32, blank=True)
+    local_only = models.PositiveIntegerField(_("files on the computer only"), default=0)
+    # The silent-computer emails sent since its last sync (at 7 days, then at 30).
+    silent_emails = models.PositiveSmallIntegerField(_("silent emails"), default=0)
+    revoked_at = models.DateTimeField(_("removed at"), null=True, blank=True)
+
+    class Meta:
+        db_table = "drive_device"
+        verbose_name = _("Desktop device")
+        verbose_name_plural = _("Desktop devices")
+        ordering = ["-last_seen"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "device_id"],
+                name="unique_device_user_device_id",
+                violation_error_message=_("This device is already known for this user."),
+            ),
+        ]
+        indexes = [models.Index(fields=["key"], name="drive_device_key_idx")]
+
+    def __str__(self):
+        return self.label
+
+    @property
+    def label(self):
+        """How the device is shown: its system and the start of its id."""
+        system = " ".join(part for part in (self.system, self.system_version) if part)
+        return f"{system} · {self.device_id[:8]}" if system else self.device_id[:8]
+
+
+class DesktopReleaseState(models.TextChoices):
+    """Where a desktop release stands on this Drive."""
+
+    AVAILABLE = "available", _("Available")
+    APPROVED = "approved", _("Approved")
+    WITHDRAWN = "withdrawn", _("Withdrawn")
+
+
+class DesktopRelease(BaseModel):
+    """
+    A release of the desktop app, as its publisher announced it (sprint 6, T094). Drive serves
+    the newest approved one to the apps (`desktop/latest.json`); a withdrawn one is no longer
+    served, and when it is withdrawn with a roll back, the computers that took it go back to the
+    one served (the app checks the database schema and its own floor).
+    """
+
+    version = models.CharField(_("version"), max_length=32, unique=True)
+    published_at = models.DateTimeField(_("published at"), null=True, blank=True)
+    notes = models.TextField(_("notes"), blank=True)
+    # Tauri's manifest per platform: {"windows-x86_64": {"signature": ..., "url": ...}}.
+    platforms = models.JSONField(_("platforms"), default=dict)
+    # The app's database schema: a roll back is possible only between equal ones.
+    schema = models.PositiveIntegerField(_("database schema"), null=True, blank=True)
+    state = models.CharField(
+        _("state"),
+        max_length=16,
+        choices=DesktopReleaseState.choices,
+        default=DesktopReleaseState.AVAILABLE,
+    )
+    approved_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    approved_at = models.DateTimeField(_("approved at"), null=True, blank=True)
+    withdrawn_at = models.DateTimeField(_("withdrawn at"), null=True, blank=True)
+    # Withdrawn with a roll back: the computers that took it go back.
+    roll_back = models.BooleanField(_("roll back"), default=False)
+
+    class Meta:
+        db_table = "drive_desktop_release"
+        verbose_name = _("Desktop release")
+        verbose_name_plural = _("Desktop releases")
+
+    def __str__(self):
+        return self.version

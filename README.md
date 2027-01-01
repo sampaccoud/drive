@@ -97,6 +97,8 @@ We hope to see many more, here is an incomplete list of public LaSuite Drive ins
 
 Run LaSuite Drive locally for development and testing.
 
+With Nix, the services can run without Docker: see [docs/nix.md](docs/nix.md).
+
 #### Prerequisite
 
 Make sure you have a recent version of Docker and [Docker

@@ -17,8 +17,8 @@ import botocore
 from lasuite.malware_detection.models import MalwareDetection
 
 from core.api.utils import sanitize_filename
-from core.models import BlobSource, Item, ItemTypeChoices, ItemUploadStateChoices
-from core.services import blob_migration, blob_sources, item_storage
+from core.models import BlobSource, Item, ItemChangeLog, ItemTypeChoices, ItemUploadStateChoices
+from core.services import blob_migration, blob_sources, blobs, item_storage, multipart
 
 from drive.celery_app import app
 
@@ -80,6 +80,8 @@ def process_item_purge(item_id):
         logger.info("Item %s is not eligible for purge: %s", item_id, reason)
         return
 
+    # The sync clients that saw the item learn that it is gone for good.
+    ItemChangeLog.record(root, ItemChangeLog.Kind.PURGED)
     # Get descendants, leaf first. Don't burst memory
     for item in Item.objects.filter(path__descendants=root.path).order_by("-path").iterator():
         _purge_item(item)
@@ -99,6 +101,9 @@ def _purge_item(item):
                 default_storage.delete(item.file_key)
             except FileNotFoundError:
                 pass
+            # An unfinished multipart upload keeps its parts until it is aborted.
+            if item.upload_hash:
+                multipart.abort(item.file_key)
             MalwareDetection.objects.filter(path=item.file_key).delete()
         else:
             # A purged file can no longer resume its history import.
@@ -248,3 +253,9 @@ def duplicate_file(self, item_to_duplicate_id, duplicated_item_id):
 
     duplicated_item.upload_state = ItemUploadStateChoices.READY
     duplicated_item.save(update_fields=["upload_state", "updated_at"])
+
+
+@app.task
+def compute_blob_content_hash(blob_id):
+    """Read a blob of more than one block and record its content hash."""
+    blobs.compute_content_hash(blob_id)

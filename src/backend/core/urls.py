@@ -8,12 +8,15 @@ from lasuite.oidc_resource_server.urls import urlpatterns as oidc_resource_serve
 from rest_framework.routers import DefaultRouter
 
 from core.api import viewsets
+from core.api import desktop
+from core.external_api import events as external_api_events
 from core.external_api import viewsets as external_api_viewsets
 
 # - Main endpoints
 router = DefaultRouter()
 router.register("items", viewsets.ItemViewSet, basename="items")
 router.register("users", viewsets.UserViewSet, basename="users")
+router.register("devices", desktop.DeviceViewSet, basename="devices")
 
 # - Routes nested under a item
 item_related_router = DefaultRouter()
@@ -72,6 +75,11 @@ urlpatterns = [
         ),
     ),
     path(f"api/{settings.API_VERSION}/config/", viewsets.ConfigView.as_view()),
+    path(
+        f"api/{settings.API_VERSION}/desktop/latest.json",
+        desktop.DesktopLatestView.as_view(),
+        name="desktop_latest",
+    ),
 ]
 
 
@@ -86,6 +94,37 @@ if settings.OIDC_RESOURCE_SERVER_ENABLED:
             basename="resource_server_items",
         )
 
+    external_api_sync_urls = []
+    if settings.EXTERNAL_API.get("sync", {}).get("enabled", False):
+        external_api_sync_urls = [
+            path(
+                "sync/changes/",
+                external_api_viewsets.ResourceServerSyncViewSet.as_view(
+                    {"get": "changes"}, detail=False
+                ),
+                name="resource_server_sync_changes",
+            ),
+            path(
+                "sync/events/",
+                external_api_events.sync_events_view,
+                name="resource_server_sync_events",
+            ),
+            path(
+                "sync/device/",
+                external_api_viewsets.ResourceServerSyncViewSet.as_view(
+                    {"put": "device"}, detail=False
+                ),
+                name="resource_server_sync_device",
+            ),
+            path(
+                "sync/tree/<uuid:root_id>/",
+                external_api_viewsets.ResourceServerSyncViewSet.as_view(
+                    {"get": "tree"}, detail=False
+                ),
+                name="resource_server_sync_tree",
+            ),
+        ]
+
     users_access_config = settings.EXTERNAL_API.get("users", {})
     if users_access_config.get("enabled", False):
         external_api_router.register(
@@ -94,7 +133,7 @@ if settings.OIDC_RESOURCE_SERVER_ENABLED:
             basename="resource_server_users",
         )
 
-    external_api_urls = [*external_api_router.urls]
+    external_api_urls = [*external_api_router.urls, *external_api_sync_urls]
 
     # - Resource server nested routes under items
     external_api_item_related_router = DefaultRouter()

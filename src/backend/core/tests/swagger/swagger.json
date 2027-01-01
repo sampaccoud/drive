@@ -23,6 +23,71 @@
                 }
             }
         },
+        "/api/v1.0/desktop/latest.json": {
+            "get": {
+                "operationId": "desktop_latest.json_retrieve",
+                "description": "Serve the manifest of the release served.",
+                "tags": [
+                    "desktop"
+                ],
+                "security": [
+                    {}
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1.0/devices/": {
+            "get": {
+                "operationId": "devices_list",
+                "description": "\"My devices\" (sprint 6, T094): the user's desktop apps, newest seen first. Removing one\nrefuses its key: the app signs out, its files stay on the computer; it is no longer listed,\nand no email is sent about it.",
+                "tags": [
+                    "devices"
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Device"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1.0/devices/{id}/": {
+            "delete": {
+                "operationId": "devices_destroy",
+                "description": "\"My devices\" (sprint 6, T094): the user's desktop apps, newest seen first. Removing one\nrefuses its key: the app signs out, its files stay on the computer; it is no longer listed,\nand no email is sent about it.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
         "/api/v1.0/entitlements/": {
             "get": {
                 "operationId": "entitlements_retrieve",
@@ -942,6 +1007,85 @@
                 }
             }
         },
+        "/api/v1.0/items/{id}/sync-configuration/": {
+            "get": {
+                "operationId": "items_sync_configuration_retrieve",
+                "description": "Tell or change whether this item, and what it contains, may be synced to computers, for\neveryone. Forbidden, it leaves the computers that have it and stays in Drive on the web.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SyncConfiguration"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "put": {
+                "operationId": "items_sync_configuration_update",
+                "description": "Tell or change whether this item, and what it contains, may be synced to computers, for\neveryone. Forbidden, it leaves the computers that have it and stays in Drive on the web.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ItemRequest"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ItemRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SyncConfiguration"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1.0/items/{id}/tree/": {
             "get": {
                 "operationId": "items_tree_retrieve",
@@ -1074,7 +1218,7 @@
         "/api/v1.0/items/{id}/upload-ended/": {
             "post": {
                 "operationId": "items_upload_ended_create",
-                "description": "Start the analysis of an item after a successful upload.",
+                "description": "Start the analysis of an item after a successful upload. A multipart upload gives its\nparts: the storage completes it first.",
                 "parameters": [
                     {
                         "in": "path",
@@ -1094,12 +1238,90 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/ItemRequest"
+                                "$ref": "#/components/schemas/CompletedPartsRequest"
                             }
                         },
                         "multipart/form-data": {
                             "schema": {
-                                "$ref": "#/components/schemas/ItemRequest"
+                                "$ref": "#/components/schemas/CompletedPartsRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Item"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1.0/items/{id}/upload-parts/": {
+            "get": {
+                "operationId": "items_upload_parts_retrieve",
+                "description": "Sign the URLs of a batch of parts of the multipart upload of a new file (POST), or\nlist the parts that the storage holds, to resume after a cut (GET).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UploadState"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "items_upload_parts_create",
+                "description": "Sign the URLs of a batch of parts of the multipart upload of a new file (POST), or\nlist the parts that the storage holds, to resume after a cut (GET).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PartsToSignRequest"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PartsToSignRequest"
                             }
                         }
                     },
@@ -1110,7 +1332,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Item"
+                                    "$ref": "#/components/schemas/SignedParts"
                                 }
                             }
                         },
@@ -1969,7 +2191,7 @@
         "/api/v1.0/items/{resource_id}/versions/upload-ended/": {
             "post": {
                 "operationId": "items_versions_upload_ended_create",
-                "description": "Attach the verified upload to the chosen file.",
+                "description": "Attach the verified upload to the chosen file, completing a multipart one first.",
                 "parameters": [
                     {
                         "in": "path",
@@ -1988,12 +2210,12 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/VersionUploadConfirmationRequest"
+                                "$ref": "#/components/schemas/VersionUploadEndedRequest"
                             }
                         },
                         "multipart/form-data": {
                             "schema": {
-                                "$ref": "#/components/schemas/VersionUploadConfirmationRequest"
+                                "$ref": "#/components/schemas/VersionUploadEndedRequest"
                             }
                         }
                     },
@@ -2030,6 +2252,91 @@
                             }
                         },
                         "description": "The file changed during the upload."
+                    }
+                }
+            }
+        },
+        "/api/v1.0/items/{resource_id}/versions/upload-parts/": {
+            "get": {
+                "operationId": "items_versions_upload_parts_retrieve",
+                "description": "Sign the URLs of a batch of parts of a multipart version upload (POST), or list the\nparts that the storage holds, to resume after a cut (GET).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "resource_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "upload_token",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UploadState"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "items_versions_upload_parts_create",
+                "description": "Sign the URLs of a batch of parts of a multipart version upload (POST), or list the\nparts that the storage holds, to resume after a cut (GET).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "resource_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "items"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VersionPartsToSignRequest"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VersionPartsToSignRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SignedParts"
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -2563,6 +2870,43 @@
                 "title": "ColumnType",
                 "type": "string"
             },
+            "CompletedPartRequest": {
+                "type": "object",
+                "description": "A part of a multipart upload, as the storage acknowledged it.",
+                "properties": {
+                    "number": {
+                        "type": "integer",
+                        "maximum": 10000,
+                        "minimum": 1
+                    },
+                    "etag": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Base64 SHA-256 of the part, as signed."
+                    }
+                },
+                "required": [
+                    "etag",
+                    "number",
+                    "sha256"
+                ]
+            },
+            "CompletedPartsRequest": {
+                "type": "object",
+                "description": "Every part of a multipart upload, or nothing for a single upload.",
+                "properties": {
+                    "parts": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CompletedPartRequest"
+                        }
+                    }
+                }
+            },
             "CreateItem": {
                 "type": "object",
                 "description": "Serializer used to create a new item",
@@ -2736,6 +3080,16 @@
                         ],
                         "readOnly": true,
                         "nullable": true
+                    },
+                    "upload": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/MultipartUpload"
+                            }
+                        ],
+                        "nullable": true,
+                        "readOnly": true,
+                        "description": "How to upload a file created with part_size: parts instead of a policy."
                     }
                 },
                 "required": [
@@ -2760,6 +3114,7 @@
                     "path",
                     "policy",
                     "updated_at",
+                    "upload",
                     "upload_challenge",
                     "upload_state",
                     "url",
@@ -2815,8 +3170,79 @@
                         "nullable": true,
                         "minLength": 1,
                         "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "part_size": {
+                        "type": "integer",
+                        "maximum": 16777216,
+                        "minimum": 16777216,
+                        "writeOnly": true,
+                        "description": "Ask for a multipart upload of a file of more than one part, in parts of 16777216 bytes (the block size of the content hash): the upload hash is then the content hash. Without it, a single signed PUT."
                     }
                 }
+            },
+            "Device": {
+                "type": "object",
+                "description": "A device of the user, as \"My devices\" shows it.",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true,
+                        "description": "primary key for the record as UUID"
+                    },
+                    "device_id": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "label": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "system": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "system_version": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "app_version": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "last_sync": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "sync_state": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "local_only": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "title": "Files on the computer only"
+                    },
+                    "last_seen": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "app_version",
+                    "device_id",
+                    "id",
+                    "label",
+                    "last_seen",
+                    "last_sync",
+                    "local_only",
+                    "sync_state",
+                    "system",
+                    "system_version"
+                ]
             },
             "Error429": {
                 "type": "object",
@@ -3134,6 +3560,29 @@
                         "readOnly": true,
                         "nullable": true
                     },
+                    "content_hash": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its local copy without downloading. Null for a folder, for content not stored as a blob, and for a large file until Drive has computed it.",
+                        "readOnly": true
+                    },
+                    "content_version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Rank of the file's current version: every new content adds a version, so a sync client knows the content changed when this number grows.",
+                        "readOnly": true
+                    },
+                    "parent_id": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Identifier of the parent item, null at the top of a tree.",
+                        "readOnly": true
+                    },
+                    "is_locked": {
+                        "type": "boolean",
+                        "description": "Whether an online editor holds the file open (WOPI lock).",
+                        "readOnly": true
+                    },
                     "description": {
                         "type": "string",
                         "nullable": true
@@ -3162,6 +3611,10 @@
                         "readOnly": true,
                         "nullable": true,
                         "description": "Provenance of the item: a reserved drive_* value for internal operations, or the client_id of the resource server that created it."
+                    },
+                    "opened_on_computers": {
+                        "type": "string",
+                        "readOnly": true
                     }
                 },
                 "required": [
@@ -3170,6 +3623,8 @@
                     "ancestors_link_role",
                     "computed_link_reach",
                     "computed_link_role",
+                    "content_hash",
+                    "content_version",
                     "created_at",
                     "creator",
                     "deleted_at",
@@ -3179,6 +3634,7 @@
                     "has_link_password",
                     "id",
                     "is_favorite",
+                    "is_locked",
                     "is_restricted",
                     "is_wopi_supported",
                     "link_expires_at",
@@ -3189,6 +3645,8 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "opened_on_computers",
+                    "parent_id",
                     "path",
                     "quota_excluded",
                     "size",
@@ -3340,6 +3798,11 @@
                         "readOnly": true,
                         "description": "primary key for the record as UUID"
                     },
+                    "rank": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "description": "Order of the version in its item. The highest rank is the current version."
+                    },
                     "created_at": {
                         "type": "string",
                         "format": "date-time",
@@ -3409,6 +3872,7 @@
                     "id",
                     "is_current",
                     "mimetype",
+                    "rank",
                     "restored_from",
                     "size",
                     "url"
@@ -3641,6 +4105,29 @@
                         "readOnly": true,
                         "nullable": true
                     },
+                    "content_hash": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its local copy without downloading. Null for a folder, for content not stored as a blob, and for a large file until Drive has computed it.",
+                        "readOnly": true
+                    },
+                    "content_version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Rank of the file's current version: every new content adds a version, so a sync client knows the content changed when this number grows.",
+                        "readOnly": true
+                    },
+                    "parent_id": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Identifier of the parent item, null at the top of a tree.",
+                        "readOnly": true
+                    },
+                    "is_locked": {
+                        "type": "boolean",
+                        "description": "Whether an online editor holds the file open (WOPI lock).",
+                        "readOnly": true
+                    },
                     "description": {
                         "type": "string",
                         "readOnly": true,
@@ -3678,6 +4165,8 @@
                     "ancestors_link_role",
                     "computed_link_reach",
                     "computed_link_role",
+                    "content_hash",
+                    "content_version",
                     "created_at",
                     "creator",
                     "deleted_at",
@@ -3687,6 +4176,7 @@
                     "has_link_password",
                     "id",
                     "is_favorite",
+                    "is_locked",
                     "is_restricted",
                     "is_wopi_supported",
                     "link_expires_at",
@@ -3697,6 +4187,7 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "parent_id",
                     "path",
                     "quota_excluded",
                     "size",
@@ -3941,6 +4432,28 @@
                     "user_role"
                 ]
             },
+            "MultipartUpload": {
+                "type": "object",
+                "description": "Describe a multipart upload to the client.",
+                "properties": {
+                    "part_size": {
+                        "type": "integer"
+                    },
+                    "parts": {
+                        "type": "integer"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "After this, the cleanup task aborts an unfinished upload."
+                    }
+                },
+                "required": [
+                    "expires_at",
+                    "part_size",
+                    "parts"
+                ]
+            },
             "NullEnum": {
                 "enum": [
                     null
@@ -4039,6 +4552,46 @@
                     }
                 }
             },
+            "PartToSignRequest": {
+                "type": "object",
+                "description": "A part to upload, with its size and SHA-256.",
+                "properties": {
+                    "number": {
+                        "type": "integer",
+                        "maximum": 10000,
+                        "minimum": 1
+                    },
+                    "size": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Base64 SHA-256 of the part, as S3 expects it."
+                    }
+                },
+                "required": [
+                    "number",
+                    "sha256",
+                    "size"
+                ]
+            },
+            "PartsToSignRequest": {
+                "type": "object",
+                "description": "Ask for the URLs of a batch of parts.",
+                "properties": {
+                    "parts": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PartToSignRequest"
+                        }
+                    }
+                },
+                "required": [
+                    "parts"
+                ]
+            },
             "PatchedInvitationRequest": {
                 "type": "object",
                 "description": "Serialize invitations.",
@@ -4124,6 +4677,26 @@
                         "nullable": true
                     }
                 }
+            },
+            "ReceivedPart": {
+                "type": "object",
+                "description": "A part that the storage holds.",
+                "properties": {
+                    "number": {
+                        "type": "integer"
+                    },
+                    "etag": {
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "etag",
+                    "number",
+                    "size"
+                ]
             },
             "RestrictionTarget": {
                 "type": "object",
@@ -4368,6 +4941,29 @@
                         "readOnly": true,
                         "nullable": true
                     },
+                    "content_hash": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Content hash of the current content, in lowercase hexadecimal: the SHA-256 of the SHA-256 digests of its 16 MiB blocks. A sync client compares it with its local copy without downloading. Null for a folder, for content not stored as a blob, and for a large file until Drive has computed it.",
+                        "readOnly": true
+                    },
+                    "content_version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Rank of the file's current version: every new content adds a version, so a sync client knows the content changed when this number grows.",
+                        "readOnly": true
+                    },
+                    "parent_id": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Identifier of the parent item, null at the top of a tree.",
+                        "readOnly": true
+                    },
+                    "is_locked": {
+                        "type": "boolean",
+                        "description": "Whether an online editor holds the file open (WOPI lock).",
+                        "readOnly": true
+                    },
                     "description": {
                         "type": "string",
                         "readOnly": true,
@@ -4412,6 +5008,8 @@
                     "ancestors_link_role",
                     "computed_link_reach",
                     "computed_link_role",
+                    "content_hash",
+                    "content_version",
                     "created_at",
                     "creator",
                     "deleted_at",
@@ -4421,6 +5019,7 @@
                     "has_link_password",
                     "id",
                     "is_favorite",
+                    "is_locked",
                     "is_restricted",
                     "is_wopi_supported",
                     "link_expires_at",
@@ -4431,6 +5030,7 @@
                     "nb_accesses",
                     "numchild",
                     "numchild_folder",
+                    "parent_id",
                     "parents",
                     "path",
                     "quota_excluded",
@@ -4445,6 +5045,70 @@
                     "url_permalink",
                     "url_preview",
                     "user_role"
+                ]
+            },
+            "SignedPart": {
+                "type": "object",
+                "description": "The URL of a part and the headers to send with it.",
+                "properties": {
+                    "number": {
+                        "type": "integer"
+                    },
+                    "url": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "headers": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "string"
+                        }
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "expires_at",
+                    "headers",
+                    "number",
+                    "url"
+                ]
+            },
+            "SignedParts": {
+                "type": "object",
+                "description": "The URLs of a batch of parts.",
+                "properties": {
+                    "parts": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SignedPart"
+                        }
+                    }
+                },
+                "required": [
+                    "parts"
+                ]
+            },
+            "SyncConfiguration": {
+                "type": "object",
+                "description": "Whether an item may be synced to computers, and what above it already forbids it.",
+                "properties": {
+                    "sync_forbidden": {
+                        "type": "boolean"
+                    },
+                    "forbidden_by": {
+                        "type": "object",
+                        "additionalProperties": {},
+                        "nullable": true,
+                        "description": "The closest item above this one that forbids syncing, or null.",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "forbidden_by",
+                    "sync_forbidden"
                 ]
             },
             "TypeEnum": {
@@ -4490,6 +5154,21 @@
                 },
                 "required": [
                     "digest"
+                ]
+            },
+            "UploadState": {
+                "type": "object",
+                "description": "The parts of an upload that the storage holds.",
+                "properties": {
+                    "parts_received": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ReceivedPart"
+                        }
+                    }
+                },
+                "required": [
+                    "parts_received"
                 ]
             },
             "UploadStateEnum": {
@@ -4696,6 +5375,26 @@
                     }
                 }
             },
+            "VersionPartsToSignRequest": {
+                "type": "object",
+                "description": "Ask for the URLs of a batch of parts of a version upload.",
+                "properties": {
+                    "upload_token": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "parts": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PartToSignRequest"
+                        }
+                    }
+                },
+                "required": [
+                    "parts",
+                    "upload_token"
+                ]
+            },
             "VersionUploadConfirmationRequest": {
                 "type": "object",
                 "description": "Identify a pending upload on a specific version of a file.",
@@ -4709,9 +5408,28 @@
                     "upload_token"
                 ]
             },
+            "VersionUploadEndedRequest": {
+                "type": "object",
+                "description": "Confirm a pending upload, with its parts if it is a multipart one.",
+                "properties": {
+                    "upload_token": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "parts": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CompletedPartRequest"
+                        }
+                    }
+                },
+                "required": [
+                    "upload_token"
+                ]
+            },
             "VersionUploadPolicy": {
                 "type": "object",
-                "description": "Return the signed PUT URL and the token for confirmation.",
+                "description": "Return the token for confirmation and how to upload: a signed PUT URL or parts.",
                 "properties": {
                     "upload_token": {
                         "type": "string"
@@ -4719,16 +5437,18 @@
                     "policy": {
                         "type": "string",
                         "format": "uri"
+                    },
+                    "upload": {
+                        "$ref": "#/components/schemas/MultipartUpload"
                     }
                 },
                 "required": [
-                    "policy",
                     "upload_token"
                 ]
             },
             "VersionUploadRequest": {
                 "type": "object",
-                "description": "Validate the size and SHA-256 digest of a new version.",
+                "description": "Validate the size and hash of a new version.",
                 "properties": {
                     "size": {
                         "type": "integer",
@@ -4738,6 +5458,18 @@
                         "type": "string",
                         "minLength": 1,
                         "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "base_version": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The content version that the new content replaces. Another current version refuses the reservation with version_conflict."
+                    },
+                    "part_size": {
+                        "type": "integer",
+                        "maximum": 16777216,
+                        "minimum": 16777216,
+                        "writeOnly": true,
+                        "description": "Ask for a multipart upload of a file of more than one part, in parts of 16777216 bytes (the block size of the content hash): the upload hash is then the content hash. Without it, a single signed PUT."
                     }
                 },
                 "required": [

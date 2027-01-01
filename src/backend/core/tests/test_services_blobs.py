@@ -711,17 +711,17 @@ def test_services_blobs_move_item_to_blob_object_changed_after_the_hash():
     content = _content()
     item = _ready_file(content)
     item_key = item.file_key
-    object_hash = blobs._object_hash  # pylint: disable=protected-access
+    object_hashes = blobs._object_hashes  # pylint: disable=protected-access
 
-    def hash_then_rewrite(*args):
-        """Return the hash of the object, then replace its content."""
-        result = object_hash(*args)
+    def hash_then_rewrite(*args, **kwargs):
+        """Return the hashes of the object, then replace its content."""
+        result = object_hashes(*args, **kwargs)
         default_storage.connection.meta.client.put_object(
             Bucket=default_storage.bucket_name, Key=item_key, Body=b"new content"
         )
         return result
 
-    with mock.patch.object(blobs, "_object_hash", side_effect=hash_then_rewrite):
+    with mock.patch.object(blobs, "_object_hashes", side_effect=hash_then_rewrite):
         with pytest.raises(blobs.ContentMismatch):
             blob_migration.move_item_to_blob(item)
 

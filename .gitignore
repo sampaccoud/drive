@@ -72,6 +72,9 @@ db.sqlite3
 # Site media
 /data/
 
+# Nix (docs/nix.md)
+.direnv/
+
 # IDEs
 .idea/
 .vscode/

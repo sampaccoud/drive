@@ -25,6 +25,15 @@ pytestmark = pytest.mark.django_db
 # pylint: disable=too-many-lines,too-many-arguments,too-many-positional-arguments
 
 
+@pytest.fixture(autouse=True)
+def no_conversion_server(settings):
+    """
+    Run without a conversion server: the item factory names a file at random, and a legacy
+    office extension would make the convert ability depend on chance.
+    """
+    settings.WOPI_ONLYOFFICE_CONVERT_JWT_SECRET = None
+
+
 def test_models_items_str():
     """The str representation should be the title of the item."""
     item = factories.ItemFactory(title="admins")
@@ -358,6 +367,7 @@ def test_models_items_get_abilities_forbidden(
         "move": False,
         "unlock": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {},
         "partial_update": False,
         "restrict": False,
@@ -412,6 +422,7 @@ def test_models_items_get_abilities_reader(is_authenticated, reach, django_asser
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {},
         "media_auth": True,
         "download": True,
@@ -526,6 +537,7 @@ def test_models_items_get_abilities_editor(  # noqa: PLR0913, PLR0917
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {},
         "media_auth": True,
         "download": True,
@@ -600,6 +612,7 @@ def test_models_items_not_root_get_abilities_owner(
         "invite_owner": True,
         "leave": False,
         "link_configuration": True,
+        "sync_configuration": False,
         "link_select_options": {
             "authenticated": ["reader", "editor"],
             "public": ["reader", "editor"],
@@ -643,6 +656,7 @@ def test_models_items_not_root_get_abilities_owner(
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {},
         "media_auth": False,
         "download": False,
@@ -706,6 +720,7 @@ def test_models_items_not_root_get_abilities_administrator(
         "invite_owner": False,
         "leave": False,
         "link_configuration": True,
+        "sync_configuration": False,
         "link_select_options": {
             "authenticated": ["reader", "editor"],
             "public": ["reader", "editor"],
@@ -791,6 +806,7 @@ def test_models_items_not_root_get_abilities_editor_user(
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": link_select_options,
         "media_auth": True,
         "download": True,
@@ -848,6 +864,7 @@ def test_models_items_not_root_get_abilities_reader_user(django_assert_num_queri
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {
             "authenticated": ["reader", "editor"],
             "public": ["reader", "editor"],
@@ -946,6 +963,7 @@ def test_models_items_get_abilities_hard_delete_non_root_by_non_creator(
         "invite_owner": True,
         "leave": False,
         "link_configuration": True,
+        "sync_configuration": False,
         "link_select_options": link_select_options,
         "media_auth": True,
         "move": True,
@@ -984,6 +1002,7 @@ def test_models_items_get_abilities_hard_delete_non_root_by_non_creator(
         "invite_owner": False,
         "leave": False,
         "link_configuration": False,
+        "sync_configuration": False,
         "link_select_options": {},
         "media_auth": False,
         "move": False,

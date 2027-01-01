@@ -109,6 +109,10 @@ def test_api_items_trashbin_format(settings):
         "target": None,
         "is_wopi_supported": False,
         "quota_excluded": False,
+        "content_hash": None,
+        "content_version": None,
+        "parent_id": str(item.parent().id) if item.depth > 1 else None,
+        "is_locked": False,
         "source": None,
     }
 
@@ -158,10 +162,10 @@ def test_api_items_trashbin_authenticated_direct(django_assert_num_queries):
 
     expected_ids = {str(item1.id), str(item2.id), str(item3.id)}
 
-    with django_assert_num_queries(8):
+    with django_assert_num_queries(7):
         response = client.get("/api/v1.0/items/trashbin/")
 
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/trashbin/")
 
     assert response.status_code == 200
@@ -258,7 +262,7 @@ def test_api_items_trashbin_authenticated_via_team(django_assert_num_queries, mo
     with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/trashbin/")
 
-    with django_assert_num_queries(4):
+    with django_assert_num_queries(5):
         response = client.get("/api/v1.0/items/trashbin/")
 
     assert response.status_code == 200
@@ -369,7 +373,7 @@ def test_api_items_trashbin_nested_items_constant_queries(django_assert_num_quer
     # Warm up the caches read by the serializer
     client.get("/api/v1.0/items/trashbin/")
 
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/trashbin/")
 
     assert response.status_code == 200

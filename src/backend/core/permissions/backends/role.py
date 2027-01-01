@@ -6,7 +6,7 @@ from functools import cached_property
 
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 
 from lasuite.drf.models.choices import LinkReachChoices, RoleChoices
 
@@ -175,6 +175,10 @@ class ItemAbilities:  # pylint: disable=too-many-public-methods,too-many-instanc
             and bool(settings.WOPI_ONLYOFFICE_CONVERT_JWT_SECRET)
         )
 
+    def can_configure_sync(self) -> bool:
+        """Return whether the user can keep the item off computers, where some sync at all."""
+        return settings.DESKTOP_ENABLED and self.can_manage()
+
     def can_restrict(self) -> bool:
         """Return whether the user can toggle restriction on the folder."""
         # A restricted folder lives at the tree root: deactivation must stay
@@ -232,6 +236,7 @@ class ItemAbilities:  # pylint: disable=too-many-public-methods,too-many-instanc
             "link_configuration": self.can_manage(),
             "invite_owner": self.can_invite_owner(),
             "link_select_options": self.link_select_options(),
+            "sync_configuration": self.can_configure_sync(),
             "move": self.can_move(),
             "unlock": self.can_unlock(),
             "restrict": self.can_restrict(),
@@ -265,6 +270,24 @@ class RolePermissionsBackend(PermissionsBackend):
         # looking them up by id is much faster than an ancestors lookup on paths,
         # see roles_at and docs/scaling.md
         return models.ItemAccess.objects.filter(item_id__in=str(item.path).split("."))
+
+    def effective_accesses_counts(self, items) -> dict:
+        """Count the accesses of many items in one query, on the ids of their path labels."""
+        labels = {label for item in items for label in str(item.path).split(".")}
+        if not labels:
+            return {}
+        counts = dict(
+            models.ItemAccess.objects.filter(item_id__in=labels)
+            .order_by()
+            .values("item_id")
+            .annotate(count=Count("id"))
+            .values_list("item_id", "count")
+        )
+        counts = {str(item_id): count for item_id, count in counts.items()}
+        return {
+            item.pk: sum(counts.get(label, 0) for label in str(item.path).split("."))
+            for item in items
+        }
 
     def roles_at(self, user: models.User | AnonymousUser, path: str) -> QuerySet[str]:
         """Return the roles the user holds at the given path, direct or inherited."""

@@ -34,20 +34,45 @@ and this project adheres to
 - ✨(frontend) offer a new version when an upload has the same file name
 - ✨(backend) show file versions and their scan results in the admin
 - ✨(backend) group blobs and their sources under Storage in the admin
+- 🔧(nix) run the development stack with Nix, without Docker
+- ✨(backend) let clients refuse a title a sibling has with on_conflict=fail
+- ✨(backend) hash every blob by its 16 MiB blocks, computed without a read when S3 verified it
+- ✨(backend) give the content hash, version, parent and lock of items in the items API
+- ✨(backend) upload large files and versions in 16 MiB parts, checked by S3 part by part
+- ✨(backend) let media-auth accept the token of an external API client allowed media_auth
+- ✨(backend) add the sync API for desktop clients: sync/changes since a cursor and sync/tree of a root
+- ✨(backend) give the desktop client its settings, update manifest and signing key in config/
+- ✨(backend) answer the moved item to a move through the external API
+- ✨(backend) let the desktop client mark a file open on a computer, and ask before editing it online
+- ✨(backend) push the changes of a sync client's scope on a server-sent events stream
+- ✨(wopi) set and release an item's WOPI lock from a management command
+- ✨(backend) let owners and administrators forbid desktop synchronization
+- ✨(frontend) forbid desktop synchronization from the share modal
+- ✨(backend) tell owners and administrators when an item goes to the trash
+- ✨(backend) manage the desktop devices and releases, and email about silent computers
+- ✨(frontend) show the user their computers in My devices
 
 ### Changed
 
 - ⬆️(backend) upgrade django-lasuite to 1.4.0
+- ⚡️(backend) serve the backend with uvicorn (ASGI), one process per container,
+  instead of gunicorn (cf [upgrade](UPGRADE.md))
+- ⚡️(backend) stream the export of a folder chunk by chunk under ASGI
+- ⚡️(backend) stream the WOPI file contents chunk by chunk under ASGI
+- ⚡️(backend) count the accesses of a page of items in one query, not one per item
+- ⚡️(backend) serve sync items with the fields a sync client reads only, and say who shared each root
 
 ### Fixed
 
 - 🐛(backend) scan the latest file after consecutive WOPI saves
 - 💚(backend) fix a flaky test
+- ✅(backend) make the ability tests independent of the random file name
 
 ### Security
 
 - 🔒️(backend) require blob change permission for shared antivirus verdicts
 - ⬆️(frontend) upgrade vite to 6.4.6 to fix CVE-2026-140097
+- 🔒️(backend) accept DPoP-bound tokens on the external API and narrow its actions per audience
 
 ## [v1.3.0] - 2026-12-14
 

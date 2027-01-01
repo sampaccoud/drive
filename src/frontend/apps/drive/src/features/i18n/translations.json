@@ -1,6 +1,12 @@
 {
   "en-us": {
     "translation": {
+      "opened_on_computer": {
+        "title": "Opened by {{names}} on their computer",
+        "description": "They are editing this file in an office suite on their computer with Drive Desktop. Changes made here at the same time may be overwritten when they save.",
+        "open_anyway": "Open anyway",
+        "back": "Go back"
+      },
       "entitlements": {
         "can_upload": {
           "cannot_upload": "You don't have the necessary rights to transfer files."
@@ -634,6 +640,20 @@
                 "confirmation": "Everyone with access to the parent folder will have access.",
                 "details": "People added directly will keep their access."
               }
+            },
+            "sync": {
+              "more": "More options",
+              "forbid": "Forbid desktop synchronization",
+              "allow": "Allow desktop synchronization",
+              "forbidden": "Desktop synchronization is forbidden.",
+              "forbidden_by": "Desktop synchronization is forbidden by the folder “{{title}}”.",
+              "confirm": {
+                "title": "Forbid desktop synchronization?",
+                "computers": "“{{title}}” will be removed from the computers of everyone who synchronizes it with the Drive Desktop app, including yours. It stays in Drive on the web, with the same people.",
+                "pending": "Changes not sent yet are kept on the computer, in “Drive (recovered)”.",
+                "cancel": "Cancel",
+                "submit": "Forbid"
+              }
             }
           },
           "rename": {
@@ -773,11 +793,34 @@
         "title": "User reconciliation",
         "success": "Your email address has been confirmed. To complete the merge of your accounts, please click the confirmation links sent to all the addresses you provided.",
         "error": "An error occurred during email validation."
+      },
+      "devices": {
+        "title": "My devices",
+        "intro": "The computers where Drive Desktop is signed in with your account. Drive never knows a computer's name: each one shows as its system and an id, which Drive Desktop shows too, in its account page.",
+        "empty": "Drive Desktop is not signed in on any computer.",
+        "device": "Device",
+        "version": "Version",
+        "last_sync": "Last sync",
+        "never": "Never",
+        "silent": "Has not synced for more than 7 days: the files changed there since are not on Drive.",
+        "local_only_one": "1 file is on that computer only.",
+        "local_only_other": "{{count}} files are on that computer only.",
+        "remove": "Remove",
+        "remove_title": "Remove this device?",
+        "remove_content": "Drive Desktop on {{label}} will be signed out. The files on that computer stay there.",
+        "cancel": "Cancel",
+        "menu": "My devices"
       }
     }
   },
   "fr-fr": {
     "translation": {
+      "opened_on_computer": {
+        "title": "Ouvert par {{names}} sur son ordinateur",
+        "description": "Ce fichier est en cours de modification dans une suite bureautique sur son ordinateur, avec Drive Desktop. Ce que vous changez ici en même temps peut être écrasé à son enregistrement.",
+        "open_anyway": "Ouvrir quand même",
+        "back": "Revenir"
+      },
       "entitlements": {
         "can_upload": {
           "cannot_upload": "Vous n'avez pas les droits nécessaires pour transférer des fichiers."
@@ -1411,6 +1454,20 @@
                 "confirmation": "Toutes les personnes accédant au dossier parent y auront accès.",
                 "details": "Les personnes ajoutées directement conserveront leur accès."
               }
+            },
+            "sync": {
+              "more": "Plus d'options",
+              "forbid": "Interdire la synchronisation sur ordinateur",
+              "allow": "Autoriser la synchronisation sur ordinateur",
+              "forbidden": "La synchronisation sur ordinateur est interdite.",
+              "forbidden_by": "La synchronisation sur ordinateur est interdite par le dossier « {{title}} ».",
+              "confirm": {
+                "title": "Interdire la synchronisation sur ordinateur ?",
+                "computers": "« {{title}} » sera retiré des ordinateurs de toutes les personnes qui le synchronisent avec l'application Drive Desktop, y compris le vôtre. Il reste dans Drive sur le web, avec les mêmes personnes.",
+                "pending": "Les modifications pas encore envoyées sont conservées sur l'ordinateur, dans « Drive (recovered) ».",
+                "cancel": "Annuler",
+                "submit": "Interdire"
+              }
             }
           },
           "rename": {
@@ -1550,11 +1607,34 @@
         "title": "Réconciliation de comptes",
         "success": "Votre adresse e-mail a été confirmée. Pour finaliser la fusion de vos comptes, cliquez sur les liens de confirmation envoyés à toutes les adresses que vous avez fournies.",
         "error": "Une erreur s'est produite lors de la validation de l'e-mail."
+      },
+      "devices": {
+        "title": "Mes appareils",
+        "intro": "Les ordinateurs où Drive Desktop est connecté avec votre compte. Drive ne connaît jamais le nom d'un ordinateur : chacun s'affiche par son système et un identifiant, que Drive Desktop montre aussi dans la page de son compte.",
+        "empty": "Drive Desktop n'est connecté sur aucun ordinateur.",
+        "device": "Appareil",
+        "version": "Version",
+        "last_sync": "Dernière synchro",
+        "never": "Jamais",
+        "silent": "Pas de synchro depuis plus de 7 jours : les fichiers modifiés depuis sur cet ordinateur ne sont pas sur Drive.",
+        "local_only_one": "1 fichier n'est que sur cet ordinateur.",
+        "local_only_other": "{{count}} fichiers ne sont que sur cet ordinateur.",
+        "remove": "Retirer",
+        "remove_title": "Retirer cet appareil ?",
+        "remove_content": "Drive Desktop sur {{label}} sera déconnecté. Les fichiers de cet ordinateur y restent.",
+        "cancel": "Annuler",
+        "menu": "Mes appareils"
       }
     }
   },
   "nl-nl": {
     "translation": {
+      "opened_on_computer": {
+        "title": "Geopend door {{names}} op hun computer",
+        "description": "Dit bestand wordt op hun computer bewerkt in een kantoorpakket, met Drive Desktop. Wat u hier tegelijk wijzigt, kan bij hun opslaan worden overschreven.",
+        "open_anyway": "Toch openen",
+        "back": "Terug"
+      },
       "entitlements": {
         "can_upload": {
           "cannot_upload": "U heeft niet de benodigde rechten om bestanden te uploaden."
@@ -2188,6 +2268,20 @@
                 "confirmation": "Iedereen met toegang tot de bovenliggende map krijgt toegang.",
                 "details": "Rechtstreeks toegevoegde personen behouden hun toegang."
               }
+            },
+            "sync": {
+              "more": "Meer opties",
+              "forbid": "Desktopsynchronisatie verbieden",
+              "allow": "Desktopsynchronisatie toestaan",
+              "forbidden": "Desktopsynchronisatie is verboden.",
+              "forbidden_by": "Desktopsynchronisatie is verboden door de map “{{title}}”.",
+              "confirm": {
+                "title": "Desktopsynchronisatie verbieden?",
+                "computers": "“{{title}}” wordt verwijderd van de computers van iedereen die dit met de Drive Desktop-app synchroniseert, ook van die van u. Het blijft in Drive op het web, met dezelfde personen.",
+                "pending": "Wijzigingen die nog niet zijn verzonden, blijven op de computer bewaard, in “Drive (recovered)”.",
+                "cancel": "Annuleren",
+                "submit": "Verbieden"
+              }
             }
           },
           "rename": {
@@ -2327,6 +2421,23 @@
         "title": "Accountreconciliatie",
         "success": "Uw e-mailadres is bevestigd. Klik op de bevestigingslinks die naar alle door u opgegeven adressen zijn verzonden om het samenvoegen van uw accounts te voltooien.",
         "error": "Er is een fout opgetreden tijdens de e-mailvalidatie."
+      },
+      "devices": {
+        "title": "Mijn apparaten",
+        "intro": "De computers waarop Drive Desktop met uw account is aangemeld. Drive kent nooit de naam van een computer: elke computer wordt getoond met zijn systeem en een id, die Drive Desktop ook toont op de pagina van het account.",
+        "empty": "Drive Desktop is op geen enkele computer aangemeld.",
+        "device": "Apparaat",
+        "version": "Versie",
+        "last_sync": "Laatste synchronisatie",
+        "never": "Nooit",
+        "silent": "Al meer dan 7 dagen niet gesynchroniseerd: de bestanden die daar sindsdien zijn gewijzigd, staan niet op Drive.",
+        "local_only_one": "1 bestand staat alleen op die computer.",
+        "local_only_other": "{{count}} bestanden staan alleen op die computer.",
+        "remove": "Verwijderen",
+        "remove_title": "Dit apparaat verwijderen?",
+        "remove_content": "Drive Desktop op {{label}} wordt afgemeld. De bestanden op die computer blijven daar.",
+        "cancel": "Annuleren",
+        "menu": "Mijn apparaten"
       }
     }
   }

@@ -725,7 +725,11 @@ def test_api_items_move_resource_server_allowed(
     )
 
     assert response.status_code == 200
-    assert response.json() == {"message": "item moved successfully."}
+    # The desktop client's contract: the moved item, not a message (the web keeps it).
+    moved = response.json()
+    assert moved["id"] == str(item.id)
+    assert moved["title"] == item.title
+    assert moved["parent_id"] == str(target.id)
     # Verify the item is moved
     item.refresh_from_db()
     assert item.path != original_path

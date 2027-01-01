@@ -148,7 +148,6 @@ This document lists all configurable environment variables for the Drive applica
 | `PROMETHEUS_MALWARE_DETECTION_METRICS_CACHE_TTL` | Seconds after which the malware detection queue is computed again | `60` |
 | `PROMETHEUS_METRICS_ENABLED` | Serve the Prometheus metrics on `/metrics` | `False` |
 | `PROMETHEUS_METRICS_SSL_REDIRECT_EXEMPT` | Take `/metrics` out of the redirect to https | `False` |
-| `PROMETHEUS_MULTIPROC_DIR` | Directory the gunicorn workers share their metrics through | `<tmp>/drive-prometheus-<uid>` |
 | `REDIS_URL` | Redis connection URL | `redis://redis:6379/0` |
 | `RESTRICT_UPLOAD_FILE_TYPE` | Upload screening by extension and detected mimetype: `off`, `allowlist` (`FILE_*_ALLOWED`) or `denylist` (`FILE_*_DENIED`). Any other value stops the startup. The denylist does not inspect archives, refuses text starting with HTML markup, and relies on the media ingress serving files as attachments with `Content-Security-Policy: default-src 'none'`, as the Helm chart does | `allowlist` |
 | `S3_TRANSFER_CONFIG_MULTIPART_THRESHOLD` | `multipart_threshold` value for the `TransferConfig` configuration | `8388608` (8MB) |
@@ -174,6 +173,8 @@ This document lists all configurable environment variables for the Drive applica
 | `PURGE_GRACE_DAYS` | Number of days before items and their associated file can be permanently purged from storage and database after the trashbin cutoff period | `7` |
 | `CLEAN_PENDING_ITEMS_SCHEDULE` | Schedule `clean_pending_items` with celery beat: a crontab expression (m h dom mon dow) followed by the command arguments, e.g. `30 0 * * * --hours=48`. Do not set it if the command already runs as a cron job (the Helm chart does), it would run twice. An invalid value stops the application at startup | |
 | `PURGE_DELETED_ITEMS_SCHEDULE` | Schedule `purge_deleted_items` with celery beat, same format, e.g. `45 0 * * *`. Do not set it if the command already runs as a cron job (the Helm chart does), it would run twice | |
+| `SYNC_CHANGELOG_PURGE_SCHEDULE` | Schedule `purge_sync_change_log` with celery beat, same format, e.g. `15 1 * * *`. It deletes the change log entries of the sync API older than `SYNC_CHANGELOG_RETENTION_DAYS` | |
+| `SYNC_CHANGELOG_RETENTION_DAYS` | Days that the change log of the sync API keeps its entries. A sync client whose cursor is older gets `cursor_expired` and lists its roots again | `30` |
 | `BLOB_STORAGE_ENABLED` | Use shared blobs for uploads with a SHA-256 hash, templates and conversions (see [upgrade instructions](../UPGRADE.md)) | `False` |
 | `BLOB_UPLOAD_CHALLENGE_ENABLED` | Allow [upload challenges](resource_server.md#skip-a-file-transfer-with-a-proof-of-possession) across organizations. Keep this off pending security review | `False` |
 | `BLOB_GC_SCHEDULE` | Schedule `gc_unreferenced_blobs` with Celery Beat, e.g. `15 1 * * *` | |

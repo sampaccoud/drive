@@ -55,8 +55,16 @@ from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework_api_key.permissions import HasAPIKey
 
 from core import enums, models
+from core.authentication.backends import MediaTokenAuthentication, SessionAuthentication
 from core.entitlements import get_entitlements_backend
-from core.services import blob_sources, blobs, item_analyses, version_downloads, version_uploads
+from core.services import (
+    blob_sources,
+    blobs,
+    item_analyses,
+    multipart,
+    version_downloads,
+    version_uploads,
+)
 from core.services.accesses import (
     batch_share_process_rows,
     synchronize_descendants_accesses,
@@ -67,10 +75,13 @@ from core.services.search_indexers import (
     get_file_indexer,
     get_visited_items_ids_of,
 )
+from core.services.sync_forbidden import is_forbidden as is_sync_forbidden
 from core.services.uploads import reserve_upload
 from core.storage.cache import invalidate_storage_used_cache
 from core.tasks.item import duplicate_file, process_item_purge, rename_file
 from core.utils.analytics import posthog_capture
+from core.utils.item_title import title_taken
+from core.utils.streaming import iter_in_threads
 from wopi.conversion import exceptions as conversion_exceptions
 from wopi.conversion.services import prepare_conversion
 from wopi.services import access as access_service
@@ -356,6 +367,14 @@ class ItemMetadata(drf.metadata.SimpleMetadata):
         return simple_metadata
 
 
+class TitleConflict(drf.exceptions.APIException):
+    """Report a sibling with the same title when the client asked not to rename."""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = _("An item with this title already exists here.")
+    default_code = "title_conflict"
+
+
 # pylint: disable=too-many-public-methods
 class ItemViewSet(
     SerializerPerActionMixin,
@@ -431,6 +450,8 @@ class ItemViewSet(
     """
 
     metadata_class = ItemMetadata
+    # Owners and administrators hear of an item sent to the trash from the web app.
+    trash_email = True
     ordering = ["-updated_at"]
     ordering_fields = [
         "created_at",
@@ -741,10 +762,22 @@ class ItemViewSet(
             role=models.RoleChoices.OWNER,
         )
 
+    @staticmethod
+    def _check_multipart(data):
+        """Refuse a multipart upload without a blob, or for a file of one part."""
+        # The checksum of the parts is the content hash, which only a blob uses.
+        if not data.get("upload_hash"):
+            raise drf.exceptions.ValidationError(
+                {"part_size": _("A multipart upload needs blob storage and a hash.")},
+                code="part_size_invalid",
+            )
+        multipart.check_size(data["size"])
+
     def _create_item(self, serializer, parent=None):
         """Use the same admission check for root, child and external API uploads."""
         data = serializer.validated_data.copy()
         extension = data.pop("extension", None)
+        part_size = data.pop("part_size", None)
         if (
             not settings.BLOB_STORAGE_ENABLED
             or extension
@@ -752,6 +785,8 @@ class ItemViewSet(
         ):
             # Without a hash, the uploaded content stays under the key of the item.
             data.pop("upload_hash", None)
+        if part_size is not None:
+            self._check_multipart(data)
         attributes = self.get_create_extra_attributes()
         if extension:
             source = models.ItemSourceChoices.TEMPLATE
@@ -774,6 +809,8 @@ class ItemViewSet(
             serializer.instance.upload_challenge = self._create_upload_challenge(
                 serializer.instance
             )
+            if part_size is not None:
+                serializer.instance.upload = multipart.start(serializer.instance)
         else:
             if extension:
                 self._check_can_upload(self.request.user, data["type"])
@@ -821,6 +858,9 @@ class ItemViewSet(
         )
         instance.soft_delete(self.request.user)
         self._log_item_change(instance, "Moved to the trash.")
+        if self.trash_email:
+            user = self.request.user
+            transaction.on_commit(lambda: instance.send_trashed_email(user))
         posthog_capture(
             "item_deleted",
             self.request.user,
@@ -828,10 +868,48 @@ class ItemViewSet(
             item=instance,
         )
 
+    def _on_conflict(self):
+        """
+        Read what to do with a title a sibling already has: "rename" (the default) adds a
+        numeric suffix where Drive does so, "fail" refuses with a 409 title_conflict.
+        """
+        value = self.request.query_params.get("on_conflict", "rename")
+        if value not in ("rename", "fail"):
+            raise drf.exceptions.ValidationError(
+                {"on_conflict": _('Expected "rename" or "fail".')},
+                code="item_on_conflict_invalid",
+            )
+        return value
+
+    def _refuse_title_taken(self, siblings, title):
+        """Raise a title conflict when asked to and a sibling already has the title."""
+        if self._on_conflict() == "fail" and title_taken(siblings, title):
+            raise TitleConflict()
+
+    def _check_move_target(self, item, target_item, user):
+        """Refuse a target the user may not add children to, or where the title is taken."""
+        if target_item is None:
+            return
+        if not target_item.get_abilities(user).get("children_create"):
+            posthog_capture("item_move_missing_permission", user, {}, item=item)
+            raise drf.exceptions.ValidationError(
+                {
+                    "target_item_id": (
+                        "You do not have permission to move items as a child to this target item."
+                    )
+                },
+                code="item_move_missing_permission",
+            )
+        # A move keeps the title: "rename" leaves a homonym as Drive always did.
+        self._refuse_title_taken(target_item.children().exclude(pk=item.pk), item.title)
+
     def perform_update(self, serializer):
         """Override to check if a file is renamed in order to rename file on storage."""
         instance = serializer.instance
         old_title = instance.title
+        title = serializer.validated_data.get("title")
+        if title and title != old_title and instance.depth > 1:
+            self._refuse_title_taken(instance.siblings().exclude(pk=instance.pk), title)
         serializer.save()
         if instance.type == models.ItemTypeChoices.FILE:
             title = serializer.validated_data.get("title")
@@ -1041,14 +1119,21 @@ class ItemViewSet(
 
         return drf_response.Response(serializer.data, status=status.HTTP_200_OK)
 
+    @extend_schema(request=serializers.CompletedPartsSerializer)
     @drf.decorators.action(detail=True, methods=["post"], url_path="upload-ended")
     def upload_ended(self, request, *args, **kwargs):
         """
-        Start the analysis of an item after a successful upload.
+        Start the analysis of an item after a successful upload. A multipart upload gives its
+        parts: the storage completes it first.
         """
 
         item = self.get_object()
         self._check_pending_file(item)
+        completed = serializers.CompletedPartsSerializer(data=request.data)
+        completed.is_valid(raise_exception=True)
+        parts = completed.validated_data.get("parts")
+        if parts:
+            multipart.complete(item, parts)
 
         if item.size is None:
             can_upload = get_entitlements_backend().can_upload(item.creator)
@@ -1131,7 +1216,7 @@ class ItemViewSet(
                 )
 
         blob_context = (
-            blobs.uploaded_blob(upload_key, head_response, item.upload_hash)
+            blobs.uploaded_blob(upload_key, head_response, item.upload_hash, multipart=bool(parts))
             if item.upload_hash
             else contextlib.nullcontext()
         )
@@ -1187,7 +1272,34 @@ class ItemViewSet(
         except blobs.ContentMismatch as error:
             raise failure from error
 
+        # The parts uploaded before the proof are of no use.
+        multipart.abort(item.file_key)
         return self._uploaded_response(request, item)
+
+    @extend_schema(
+        methods=["POST"],
+        request=serializers.PartsToSignSerializer,
+        responses=serializers.SignedPartsSerializer,
+    )
+    @extend_schema(methods=["GET"], responses=serializers.UploadStateSerializer)
+    @drf.decorators.action(detail=True, methods=["get", "post"], url_path="upload-parts")
+    def upload_parts(self, request, *args, **kwargs):
+        """
+        Sign the URLs of a batch of parts of the multipart upload of a new file (POST), or
+        list the parts that the storage holds, to resume after a cut (GET).
+        """
+        item = self.get_object()
+        self._check_pending_file(item)
+        if request.method == "GET":
+            return drf_response.Response({"parts_received": multipart.received(item)})
+
+        serializer = serializers.PartsToSignSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return drf_response.Response(
+            serializers.SignedPartsSerializer(
+                {"parts": multipart.sign(item, serializer.validated_data["parts"])}
+            ).data
+        )
 
     def _validate_uploaded_size(self, item, file_size):
         """Verify storage metadata even though the PUT has a signed length."""
@@ -1354,15 +1466,7 @@ class ItemViewSet(
                     code="item_move_target_does_not_exist",
                 ) from excpt
 
-        message = None
-        if target_item and not target_item.get_abilities(user).get("children_create"):
-            message = "You do not have permission to move items as a child to this target item."
-
-        if message:
-            posthog_capture("item_move_missing_permission", user, {}, item=item)
-            raise drf.exceptions.ValidationError(
-                {"target_item_id": message}, code="item_move_missing_permission"
-            )
+        self._check_move_target(item, target_item, user)
 
         if item.type == models.ItemTypeChoices.RESTRICTION and not target_item:
             # Lifting the restriction is the whole move, no entry is left to update
@@ -1429,6 +1533,10 @@ class ItemViewSet(
 
         posthog_capture("item_moved", user, {}, item=item)
 
+        return self._move_answer(item)
+
+    def _move_answer(self, item):
+        """The answer to a move: a message for the web."""
         return drf.response.Response(
             {"message": "item moved successfully."}, status=status.HTTP_200_OK
         )
@@ -1471,6 +1579,7 @@ class ItemViewSet(
                 data=request.data, context=self.get_serializer_context()
             )
             serializer.is_valid(raise_exception=True)
+            self._refuse_title_taken(item.children(), serializer.validated_data["title"])
 
             self._create_item(serializer, parent=item)
 
@@ -2043,6 +2152,24 @@ class ItemViewSet(
 
         return drf.response.Response(serializer.data, status=drf.status.HTTP_200_OK)
 
+    @extend_schema(responses=serializers.SyncConfigurationSerializer)
+    @drf.decorators.action(detail=True, methods=["get", "put"], url_path="sync-configuration")
+    def sync_configuration(self, request, *args, **kwargs):
+        """
+        Tell or change whether this item, and what it contains, may be synced to computers, for
+        everyone. Forbidden, it leaves the computers that have it and stays in Drive on the web.
+        """
+        item = self.get_object()
+        if request.method == "PUT":
+            serializer = serializers.SyncConfigurationSerializer(item, data=request.data)
+            serializer.is_valid(raise_exception=True)
+            if serializer.validated_data["sync_forbidden"] != item.sync_forbidden:
+                item = serializer.save()
+                self._log_item_change(
+                    item, "Sync forbidden." if item.sync_forbidden else "Sync allowed."
+                )
+        return drf.response.Response(serializers.SyncConfigurationSerializer(item).data)
+
     @extend_schema(
         request=serializers.BatchShareSerializer,
         responses={
@@ -2351,6 +2478,7 @@ class ItemViewSet(
         """
         folder = self.get_object()
 
+        # The descendants are read from the database here: the stream only reads storage.
         descendants = export_descendants(folder)
         zip_stream = build_zip_stream(descendants)
 
@@ -2358,7 +2486,7 @@ class ItemViewSet(
 
         encoded_name = quote(f"{folder.title}.zip", safe="")
         return StreamingHttpResponse(
-            zip_stream,
+            iter_in_threads(zip_stream),
             content_type="application/zip",
             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}"},
         )
@@ -2375,7 +2503,13 @@ class ItemViewSet(
             .first()
         )
 
-    @drf.decorators.action(detail=False, methods=["get"], url_path="media-auth")
+    @drf.decorators.action(
+        detail=False,
+        methods=["get"],
+        url_path="media-auth",
+        # A sync client follows the download redirect with its token, not a session.
+        authentication_classes=[SessionAuthentication, MediaTokenAuthentication],
+    )
     def media_auth(self, request, *args, **kwargs):
         """
         This view is used by an Nginx subrequest to control access to an item's
@@ -2400,6 +2534,10 @@ class ItemViewSet(
 
         if item.upload_state == models.ItemUploadStateChoices.PENDING:
             logger.debug("Item '%s' is not ready", item.id)
+            raise drf.exceptions.PermissionDenied()
+
+        if getattr(request, "resource_server_syncs", False) and is_sync_forbidden(item):
+            logger.debug("Item '%s' may not be on a computer", item.id)
             raise drf.exceptions.PermissionDenied()
 
         # An item gives access to its own blob, and to the blobs of its versions.
@@ -2793,7 +2931,7 @@ class ItemAccessViewSet(
                 }
             )
 
-        access = serializer.save(item_id=self.kwargs["resource_id"])
+        access = serializer.save(item_id=self.kwargs["resource_id"], granted_by=self.request.user)
         synchronize_descendants_accesses(self.item, access)
         if access.user:
             access.item.send_invitation_email(
@@ -2935,7 +3073,7 @@ class ItemVersionViewSet(
         return drf_response.Response(policy, status=status.HTTP_201_CREATED)
 
     @extend_schema(
-        request=serializers.VersionUploadConfirmationSerializer,
+        request=serializers.VersionUploadEndedSerializer,
         responses={
             200: OpenApiResponse(
                 serializers.ItemVersionSerializer, description="Unchanged content."
@@ -2946,8 +3084,8 @@ class ItemVersionViewSet(
     )
     @drf.decorators.action(detail=False, methods=["post"], url_path="upload-ended")
     def upload_ended(self, request, *args, **kwargs):
-        """Attach the verified upload to the chosen file."""
-        serializer = serializers.VersionUploadConfirmationSerializer(data=request.data)
+        """Attach the verified upload to the chosen file, completing a multipart one first."""
+        serializer = serializers.VersionUploadEndedSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         version, created = version_uploads.confirm(
             self.item, request.user, **serializer.validated_data
@@ -2955,6 +3093,41 @@ class ItemVersionViewSet(
         return drf_response.Response(
             self.get_serializer(version).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        methods=["POST"],
+        request=serializers.VersionPartsToSignSerializer,
+        responses=serializers.SignedPartsSerializer,
+    )
+    @extend_schema(
+        methods=["GET"],
+        parameters=[OpenApiParameter("upload_token", str, required=True)],
+        responses=serializers.UploadStateSerializer,
+    )
+    @drf.decorators.action(detail=False, methods=["get", "post"], url_path="upload-parts")
+    def upload_parts(self, request, *args, **kwargs):
+        """
+        Sign the URLs of a batch of parts of a multipart version upload (POST), or list the
+        parts that the storage holds, to resume after a cut (GET).
+        """
+        if request.method == "GET":
+            serializer = serializers.VersionUploadConfirmationSerializer(data=request.query_params)
+            serializer.is_valid(raise_exception=True)
+            pending = version_uploads.pending_upload(
+                self.item, request.user, **serializer.validated_data
+            )
+            return drf_response.Response({"parts_received": multipart.received(pending)})
+
+        serializer = serializers.VersionPartsToSignSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        pending = version_uploads.pending_upload(
+            self.item, request.user, serializer.validated_data["upload_token"]
+        )
+        return drf_response.Response(
+            serializers.SignedPartsSerializer(
+                {"parts": multipart.sign(pending, serializer.validated_data["parts"])}
+            ).data
         )
 
     @extend_schema(request=serializers.VersionUploadConfirmationSerializer, responses={204: None})
@@ -3271,8 +3444,60 @@ class ConfigView(drf.views.APIView):
                 dict_settings[setting] = getattr(settings, setting)
 
         dict_settings["theme_customization"] = self._load_theme_customization()
+        dict_settings.update(self._desktop_settings())
+        if settings.DESKTOP_ENABLED and not settings.DEVICES_URL:
+            # "My devices" in Drive itself.
+            dict_settings["DEVICES_URL"] = request.build_absolute_uri("/devices")
+        if settings.DESKTOP_RELEASES_MANAGED and not settings.DESKTOP_UPDATE_URL:
+            # The releases this Drive serves.
+            dict_settings["DESKTOP_UPDATE_URL"] = request.build_absolute_uri(
+                f"/api/{settings.API_VERSION}/desktop/latest.json"
+            )
 
         return drf.response.Response(dict_settings)
+
+    @staticmethod
+    def _desktop_settings():
+        """The settings the desktop client reads (contract: DesktopConfig)."""
+        direct = settings.DESKTOP_AUTH_MODE == "direct"
+        mode = settings.RESTRICT_UPLOAD_FILE_TYPE
+
+        def extensions(values):
+            """The extensions without their dot, lower case, as the client compares them."""
+            return sorted({value.lower().lstrip(".") for value in values})
+
+        sync_config = settings.EXTERNAL_API.get("sync", {})
+        return {
+            "DESKTOP_ENABLED": settings.DESKTOP_ENABLED,
+            "DESKTOP_AUTH_MODE": settings.DESKTOP_AUTH_MODE,
+            "DESKTOP_CLIENT_ID": settings.DESKTOP_CLIENT_ID if direct else None,
+            "DESKTOP_AUTHORIZE_URL": settings.DESKTOP_AUTHORIZE_URL
+            or settings.OIDC_OP_AUTHORIZATION_ENDPOINT,
+            "DESKTOP_TOKEN_URL": settings.DESKTOP_TOKEN_URL or settings.OIDC_OP_TOKEN_ENDPOINT,
+            "DESKTOP_DPOP": settings.DESKTOP_DPOP,
+            "DESKTOP_LOOPBACK_HOST": settings.DESKTOP_LOOPBACK_HOST,
+            "DESKTOP_MIN_VERSION": settings.DESKTOP_MIN_VERSION,
+            "DESKTOP_SOFTWARE_KEYS_ALLOWED": settings.DESKTOP_SOFTWARE_KEYS_ALLOWED,
+            # Whether the client may open the sync event stream (GET sync/events/).
+            "DESKTOP_SYNC_EVENTS": bool(
+                sync_config.get("enabled") and "events" in sync_config.get("actions", [])
+            ),
+            "DEVICES_URL": settings.DEVICES_URL or None,
+            "DESKTOP_UPDATE_URL": settings.DESKTOP_UPDATE_URL or None,
+            "DESKTOP_UPDATE_PUBLIC_KEY": settings.DESKTOP_UPDATE_PUBLIC_KEY or None,
+            "UPLOAD_RULES": {
+                "mode": str(mode),
+                "extensions_allowed": extensions(settings.FILE_EXTENSIONS_ALLOWED)
+                if mode == enums.UploadScreeningMode.ALLOWLIST
+                else [],
+                "extensions_denied": extensions(settings.FILE_EXTENSIONS_DENIED)
+                if mode == enums.UploadScreeningMode.DENYLIST
+                else [],
+                "max_size": settings.DATA_UPLOAD_MAX_MEMORY_SIZE,
+                "part_size_min": serializers.PART_SIZE,
+                "part_size_max": serializers.PART_SIZE,
+            },
+        }
 
     def _load_theme_customization(self):
         if not settings.THEME_CUSTOMIZATION_FILE_PATH:

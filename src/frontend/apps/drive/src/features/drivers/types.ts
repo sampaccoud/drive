@@ -85,6 +85,8 @@ export type Item = {
   updated_at: Date;
   description: string;
   is_wopi_supported?: boolean;
+  /** Who has the file open on a computer (Drive Desktop's advisory locks). */
+  opened_on_computers?: { user_id: string; full_name: string; expires_at: string }[];
   created_at: Date;
   is_favorite?: boolean;
   children?: Item[];
@@ -114,6 +116,7 @@ export type Item = {
     favorite: boolean;
     invite_owner: boolean;
     link_configuration: boolean;
+    sync_configuration?: boolean;
     media_auth: boolean;
     move: boolean;
     link_select_options: Record<LinkReach, LinkRole[] | null>;
@@ -132,6 +135,12 @@ export type Item = {
   policy?: string;
   // The range of the content that the client can prove it has, to skip the upload.
   upload_challenge?: { offset: number; length: number } | null;
+};
+
+/** Whether an item may be synced to computers, and the item above that forbids it. */
+export type SyncConfiguration = {
+  sync_forbidden: boolean;
+  forbidden_by: { id: string; title: string } | null;
 };
 
 export type VersionUploadPolicy = {
@@ -227,6 +236,10 @@ export interface ThemeCustomization {
 }
 
 export type ApiConfig = {
+  /** Drive Desktop may sign in to this Drive. */
+  DESKTOP_ENABLED?: boolean;
+  /** "My devices": Drive's own page (/devices) or another one. */
+  DEVICES_URL?: string | null;
   ALLOW_SHARE_IMPORT_FILE?: boolean;
   AWS_S3_UPLOAD_ACL?: string;
   BLOB_STORAGE_ENABLED?: boolean;

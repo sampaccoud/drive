@@ -14,16 +14,19 @@ from lasuite.marketing.tasks import create_or_update_contact
 from lasuite.oidc_login.backends import (
     OIDCAuthenticationBackend as LaSuiteOIDCAuthenticationBackend,
 )
+from lasuite.oidc_resource_server.authentication import ResourceServerAuthentication
 from lasuite.oidc_resource_server.backend import (
     ResourceServerBackend as LaSuiteResourceServerBackend,
 )
+from rest_framework import authentication, exceptions
 from rest_framework.authentication import (
     SessionAuthentication as BaseSessionAuthentication,
 )
 
+from core.authentication import dpop
 from core.authentication.exceptions import IntrospectionUnavailable, UserCannotAccessApp
 from core.entitlements import get_entitlements_backend
-from core.models import DuplicateEmailError
+from core.models import Device, DuplicateEmailError
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +57,17 @@ class OIDCAuthenticationBackend(LaSuiteOIDCAuthenticationBackend):
             "short_name": user_info.get(settings.OIDC_USERINFO_SHORTNAME_FIELD),
             "claims": claims_to_store,
         }
+
+    def get_userinfo(self, access_token, id_token, payload):
+        """
+        The user's details for a new account created by the resource server: the userinfo
+        endpoint, except for a DPoP-bound token, which that endpoint refuses without a proof
+        of the device key that only the device holds. Its introspection, made by the
+        authorization server, then gives the details when it carries the email.
+        """
+        if payload and (payload.get("cnf") or {}).get("jkt") and payload.get("email"):
+            return payload
+        return super().get_userinfo(access_token, id_token, payload)
 
     def get_existing_user(self, sub, email):
         """Fetch existing user by sub or email."""
@@ -132,3 +146,124 @@ class ResourceServerBackend(LaSuiteResourceServerBackend):
             cache.set(cache_key, user_info, timeout)
 
         return user_info
+
+
+class DPoPResourceServerAuthentication(ResourceServerAuthentication):
+    """
+    The external API's authentication, with DPoP (RFC 9449). A token sent as
+    `Authorization: DPoP <token>` must come with a `DPoP` proof signed by the key the token
+    is bound to (`cnf.jkt` of its introspection). A bound token sent as `Bearer` is refused.
+    By `EXTERNAL_API_DPOP`: `off` accepts `Bearer` only, as before; `allowed` (default)
+    accepts both; `required` refuses every `Bearer` token.
+    """
+
+    def get_access_token(self, request):
+        """Read a `Bearer` or a `DPoP` token, and remember which scheme carried it."""
+        mode = settings.EXTERNAL_API_DPOP
+        header = authentication.get_authorization_header(request).decode(
+            authentication.HTTP_HEADER_ENCODING
+        )
+        scheme, _, token = header.partition(" ")
+        if scheme.lower() == "dpop" and mode != "off":
+            if not token or " " in token.strip():
+                raise exceptions.AuthenticationFailed('Invalid "DPoP" header.')
+            request.dpop_scheme = True
+            return token.strip()
+        request.dpop_scheme = False
+        return super().get_access_token(request)
+
+    def proof_target(self, request):
+        """The method and URL the proof must be made for: those of this request."""
+        return request.method, request.build_absolute_uri()
+
+    def authenticate(self, request):
+        """Authenticate the token, then check its proof or refuse a bound token without one."""
+        result = super().authenticate(request)
+        if result is None:
+            return None
+        user, user_info = result
+        jkt = (user_info.get("cnf") or {}).get("jkt")
+        if getattr(request, "dpop_scheme", False):
+            if not jkt:
+                raise exceptions.AuthenticationFailed("This token is not bound to a DPoP key.")
+            method, url = self.proof_target(request)
+            proven = dpop.verify_proof(
+                request.headers.get("DPoP"),
+                method=method,
+                url=url,
+                access_token=self.get_access_token(request),
+            )
+            if proven != jkt:
+                raise exceptions.AuthenticationFailed("The DPoP proof is from another key.")
+        elif jkt:
+            raise exceptions.AuthenticationFailed("A DPoP-bound token needs its DPoP proof.")
+        elif settings.EXTERNAL_API_DPOP == "required":
+            raise exceptions.AuthenticationFailed("This API requires DPoP-bound tokens.")
+        # The device the token belongs to, for what is kept per device (advisory locks): its
+        # session (`sid`, Keycloak's session or the device Menshen names), else its DPoP key.
+        request.resource_server_device = user_info.get("sid") or jkt or ""
+        # A device its user removed (in "My devices") or an administrator revoked: its key is
+        # refused; the app signs out, its files stay on the computer.
+        if (
+            request.resource_server_device
+            and Device.objects.filter(
+                key=request.resource_server_device, revoked_at__isnull=False
+            ).exists()
+        ):
+            raise exceptions.AuthenticationFailed("This device was removed.")
+        return result
+
+    def authenticate_header(self, request):
+        """
+        The schemes a refused client may use: Bearer as before, DPoP too when allowed (with the
+        algorithms a proof may use), DPoP only when required.
+        """
+        bearer = super().authenticate_header(request)
+        dpop_scheme = f'DPoP algs="{" ".join(dpop.ALGORITHMS)}"'
+        mode = settings.EXTERNAL_API_DPOP
+        if mode == "off":
+            return bearer
+        if mode == "required":
+            return dpop_scheme
+        return f"{bearer}, {dpop_scheme}"
+
+
+class MediaTokenAuthentication(DPoPResourceServerAuthentication):
+    """
+    Let a client of the external API read with its token the media it may read, as the web
+    application does with its session: media-auth answers the subrequest of the proxy of
+    /media/. Off unless the external API allows its media_auth action.
+    """
+
+    def authenticate(self, request):
+        """Authenticate the token only when the external API opens media_auth."""
+        items = settings.EXTERNAL_API.get("items", {})
+        if not (
+            settings.OIDC_RESOURCE_SERVER_ENABLED
+            and items.get("enabled", False)
+            and "media_auth" in items.get("actions", [])
+        ):
+            return None
+        result = super().authenticate(request)
+        if result is not None:
+            # The audience of the token may be narrowed to fewer actions than media_auth.
+            # Imported here: the external API's views import this module.
+            from core.external_api.viewsets import (  # pylint: disable=import-outside-toplevel
+                audience_syncs,
+                get_audience_actions,
+            )
+
+            audience = getattr(request, "resource_server_token_audience", None)
+            if "media_auth" not in get_audience_actions(audience, "items", ["media_auth"]):
+                raise exceptions.AuthenticationFailed("This client may not read media.")
+            request.resource_server_syncs = audience_syncs(audience)
+        return result
+
+    def proof_target(self, request):
+        """
+        The proof is for the media the proxy asks about: its original method and URL, which
+        nginx passes as X-Original-Method and X-Original-URL.
+        """
+        original = request.headers.get("X-Original-URL", request.get_full_path())
+        method = request.headers.get("X-Original-Method", request.method)
+        return method, request.build_absolute_uri(original)

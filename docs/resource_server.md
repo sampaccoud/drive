@@ -53,10 +53,11 @@ EXTERNAL_API = {
 
 **Endpoints:**
 
-- `items`: Controls `/external_api/v1.0/items/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`, `children`, `upload_ended`, `upload_challenge`, `move`, `restore`, `trashbin`, `hard_delete`, `tree`, `breadcrumb`, `link_configuration`, `favorite`, `media_auth`, `wopi`, `convert`, `favorite_list`, `recents`, `deletion_info`, `search`, `batch_share`, `unlock`, `restrict`, `leave`, `download`, `export`, `duplicate`
+- `items`: Controls `/external_api/v1.0/items/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`, `children`, `upload_ended`, `upload_challenge`, `upload_parts`, `move`, `restore`, `trashbin`, `hard_delete`, `tree`, `breadcrumb`, `link_configuration`, `favorite`, `media_auth`, `wopi`, `convert`, `favorite_list`, `recents`, `deletion_info`, `search`, `batch_share`, `unlock`, `restrict`, `leave`, `download`, `export`, `duplicate`
 - `item_access`: Controls `/external_api/v1.0/items/{id}/accesses/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`
 - `item_invitation`: Controls `/external_api/v1.0/items/{id}/invitations/`. Available actions: `list`, `retrieve`, `create`, `update`, `partial_update`, `destroy`
 - [`item_version`](#file-versions) controls `/external_api/v1.0/items/{id}/versions/`.
+- [`sync`](#sync-api) controls `/external_api/v1.0/sync/changes/`, `/external_api/v1.0/sync/tree/{root_id}/` and `/external_api/v1.0/sync/events/`. Available actions: `changes`, `tree`, `events`
 
 Each endpoint has `enabled` (boolean) and `actions` (list of allowed actions). Only actions explicitly listed are accessible.
 
@@ -82,6 +83,7 @@ A sharing link alone grants no access to versions.
 | `create` | `POST` on the collection to reserve space | Editor |
 | `upload_ended` | `POST upload-ended/` to confirm the upload | Editor |
 | `cancel_upload` | `POST cancel-upload/` to release a pending reservation | Account that reserved the upload, with its upload token |
+| `upload_parts` | `POST upload-parts/` to sign parts of a multipart upload, `GET` to list the parts received | Editor |
 | `analyse` | `POST {version_id}/analyse/` to request a scan | Reader |
 | `restore` | `POST {version_id}/restore/` to restore content | Editor |
 | `destroy` | `DELETE {version_id}/` to delete a past version | Administrator or owner |
@@ -95,6 +97,55 @@ The `items` actions for upload and trash restoration are independent of these ve
 The `url` of a version points to the Drive media proxy.
 To read a previous version, the proxy requires a Drive session with access to the history.
 The bearer token alone does not authorize that download.
+
+## Multipart uploads
+
+A file or version larger than 16 MiB can be uploaded in parts of 16 MiB: give `part_size` (16777216) when creating the file or reserving the version, with the content hash as `upload_hash`: the SHA-256 of the SHA-256 digests of the 16 MiB blocks. The answer gives an `upload` (number of parts, expiry) instead of a `policy`. Then:
+
+1. `POST upload-parts/` with the number, size and base64 SHA-256 of up to 64 parts: each URL signs them, so the storage refuses another part. Send each part to its URL with the headers given, without the bearer token.
+2. After a cut, `GET upload-parts/` lists the parts the storage holds: send the others only.
+3. `POST upload-ended/` with every part, its ETag and its SHA-256. Drive completes the upload and compares the content hash computed by the storage with the announced one, without reading the content.
+
+Enable `upload_parts` in `items` for new files, and in `item_version` for versions.
+
+## Sync API
+
+The `sync` resource is disabled by default. It serves a sync client, such as the desktop application:
+
+- `GET /external_api/v1.0/sync/changes/?cursor=…&limit=…` gives the changes of the user's scope since the cursor: the current state of each changed item, or the reason it left (`trashed`, `purged`, `moved_out`, `access_lost`, `blocked`, `sync_forbidden`), and the user's roots. Without a cursor, it gives the roots and a cursor to start from. A cursor older than `SYNC_CHANGELOG_RETENTION_DAYS` gets `410 cursor_expired`.
+- `GET /external_api/v1.0/sync/tree/{root_id}/?cursor=…&limit=…` lists every item under a root, flat, ordered by path, by pages of up to 1000 items. Its first page gives the cursor to follow the changes from.
+
+Both return items with the fields a sync client reads only: where the item sits (`parent_id`), its `content_hash` and `content_version`, `upload_state`, `is_locked`, the user's `user_role` and four `abilities` (`children_create`, `update`, `move`, `destroy`), and its `creator`. The item list fields for display (links, favorites, counts, URLs) are left out: a tree of many thousands of items is listed several times faster. Each root of `sync/changes` says how the user reaches it (`access`: `owner`, `direct`, `team`, `link`) and, for a share, who shared it (`shared_by`, from the access's `granted_by`; null for a link, an owned root, or an access granted before Drive recorded it).
+
+Schedule `purge_sync_change_log` (`SYNC_CHANGELOG_PURGE_SCHEDULE`, or a cron job) to delete the old entries of the change log.
+
+### Sync events
+
+`GET /external_api/v1.0/sync/events/` (action `events`) is a server-sent events stream that tells a sync client when to read `sync/changes`, instead of polling it: `retry: 5000` first, then `event: changed` (no data, the cursor stays the client's) at most every 2 seconds when something changed in the user's scope, and a `: keep-alive` comment every 25 seconds. It ends when the token expires, or after `SYNC_EVENTS_MAX_DURATION` seconds (default 3600), and the client opens it again. A user holds at most `SYNC_EVENTS_MAX_PER_USER` streams per process (default 20): the oldest is closed for a new one. `config/` gives `DESKTOP_SYNC_EVENTS: true` when the action is enabled.
+
+The signal comes from PostgreSQL alone: the change feed's triggers send `pg_notify` on the `drive_sync` channel, delivered when the transaction commits. The backend's uvicorn process holds the streams, thousands of them, with one database connection that listens whatever their number. Serve the path through the proxy without buffering and with a read timeout longer than the keep-alive:
+
+```nginx
+location = /external_api/v1.0/sync/events/ {
+    proxy_pass http://drive-backend:8000;
+    proxy_http_version 1.1;
+    proxy_buffering off;
+    proxy_read_timeout 3700s;
+}
+```
+
+### Forbidden desktop synchronization
+
+An owner or an administrator can forbid the desktop synchronization of an item and of what it contains (share modal, `PUT /api/v1.0/items/{id}/sync-configuration/`): it stays in Drive on the web, for the same people. The option exists on instances with desktop clients only (`DESKTOP_ENABLED`); elsewhere the ability `sync_configuration` is false, even for owners.
+
+A client whose audience may use the `sync` resource never sees such an item, whatever the user's role:
+
+- `sync/changes` tells it that the item left, with the reason `sync_forbidden`, and lists the user's roots concerned in `forbidden_roots`; `sync/tree` leaves it out. Allowed again, it comes back in the feed.
+- The `items` and `item_version` routes and the media answer `403 sync_forbidden`.
+- It follows the folder it is in: who may delete or move that folder does, as on the web. `sync/changes` names the folders that contain such an item in `holds_forbidden`, for the client to say that it went to the trash too.
+- A title taken by such an item answers `409 title_conflict_hidden` instead of `title_conflict`, with `on_conflict=fail`.
+
+A restricted folder follows the folder it is placed in. Audiences that may not sync are not concerned: narrow the `sync` resource to the desktop client with [`EXTERNAL_API_AUD_SETTINGS`](#customise-the-external-api-per-audience), or the other clients of the external API do not see these items either.
 
 ## Skip a file transfer with a proof of possession
 
