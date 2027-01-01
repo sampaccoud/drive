@@ -55,6 +55,15 @@ export type ItemBreadcrumb = {
   is_restricted?: boolean;
 };
 
+// An ancestor of a search result, serialized to show where the result is
+export type ItemParent = {
+  id: string;
+  title: string;
+  path: string;
+  depth: number;
+  main_workspace: boolean;
+};
+
 export type Item = {
   id: string;
   originalId?: string; // Used to identify all occurrences of the same item in the tree
@@ -88,7 +97,7 @@ export type Item = {
   created_at: Date;
   is_favorite?: boolean;
   children?: Item[];
-  parents?: Item[];
+  parents?: ItemParent[];
   breadcrumb?: ItemBreadcrumb[];
   numchild?: number;
   nb_accesses?: number;
