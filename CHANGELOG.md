@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- ⚡️(backend) find the highest listed items in the database
+
 ## [v1.4.0] - 2026-12-21
 
 ### Added

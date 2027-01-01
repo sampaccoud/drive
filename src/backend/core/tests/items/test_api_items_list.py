@@ -6,6 +6,8 @@ import random
 from datetime import timedelta
 from unittest import mock
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 import pytest
@@ -303,11 +305,11 @@ def test_api_items_list_authenticated_direct(django_assert_num_queries):
         str(child4_with_access.id),
     }
 
-    with django_assert_num_queries(10):
+    with django_assert_num_queries(9):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(6):
+    with django_assert_num_queries(5):
         response = client.get("/api/v1.0/items/")
 
     assert response.status_code == 200
@@ -343,11 +345,11 @@ def test_api_items_list_authenticated_via_team(django_assert_num_queries, mock_u
 
     expected_ids = {str(item.id) for item in items_team1 + items_team2}
 
-    with django_assert_num_queries(10):
+    with django_assert_num_queries(9):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(4):
         response = client.get("/api/v1.0/items/")
 
     assert response.status_code == 200
@@ -387,11 +389,11 @@ def test_api_items_list_authenticated_link_reach_restricted(
     folder_item = factories.ItemFactory(link_reach="public", type=models.ItemTypeChoices.FOLDER)
     models.LinkTrace.objects.create(item=folder_item, user=user)
 
-    with django_assert_num_queries(7):
+    with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(4):
         response = client.get("/api/v1.0/items/")
 
     assert response.status_code == 200
@@ -445,11 +447,11 @@ def test_api_items_list_authenticated_link_reach_public_or_authenticated(
         str(visible_child.id),
     }
 
-    with django_assert_num_queries(10):
+    with django_assert_num_queries(9):
         response = client.get("/api/v1.0/items/")
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(7):
+    with django_assert_num_queries(6):
         response = client.get("/api/v1.0/items/")
 
     assert response.status_code == 200
@@ -550,11 +552,11 @@ def test_api_items_list_favorites_no_extra_queries(django_assert_num_queries):
     )
 
     url = "/api/v1.0/items/"
-    with django_assert_num_queries(12):
+    with django_assert_num_queries(11):
         response = client.get(url)
 
     # nb_accesses should now be cached
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(4):
         response = client.get(url)
 
     assert response.status_code == 200
@@ -567,7 +569,7 @@ def test_api_items_list_favorites_no_extra_queries(django_assert_num_queries):
     for item in special_items:
         models.ItemFavorite.objects.create(item=item, user=user)
 
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(4):
         response = client.get(url)
 
     assert response.status_code == 200
@@ -645,3 +647,39 @@ def test_api_items_list_excludes_pending_items():
     results = response.json()["results"]
     assert len(results) == 1
     assert results[0]["id"] == str(ready_item.id)
+
+
+def test_api_items_list_highest_items_found_by_the_database():
+    """
+    The list keeps the highest items among those the user can access in its own
+    queries: their number of queries and the size of their statements do not grow
+    with the number of accesses.
+    """
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+
+    def list_items():
+        with CaptureQueriesContext(connection) as context:
+            response = client.get("/api/v1.0/items/?page_size=100")
+        assert response.status_code == 200
+        return response, context.captured_queries
+
+    root = factories.UserItemAccessFactory(user=user, item__type=models.ItemTypeChoices.FOLDER)
+    # An access within the root does not list its item a second time
+    factories.UserItemAccessFactory(user=user, item__parent=root.item)
+    list_items()  # cache the numbers of accesses of the items
+    _response, few = list_items()
+
+    factories.UserItemAccessFactory.create_batch(
+        30, user=user, item__type=models.ItemTypeChoices.FOLDER
+    )
+    list_items()  # cache the numbers of accesses of the items
+    response, many = list_items()
+
+    assert response.json()["count"] == 31
+    assert str(root.item.id) in {result["id"] for result in response.json()["results"]}
+    assert len(many) == len(few)
+    # Sending the paths of the 31 items back in the queries would add thousands of characters
+    longest = max(len(query["sql"]) for query in few)
+    assert max(len(query["sql"]) for query in many) < longest + 100

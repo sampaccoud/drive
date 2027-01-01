@@ -873,15 +873,33 @@ class ItemViewSet(
         for field in filterset.filters:
             queryset = filterset.filters[field].filter(queryset, filter_data[field])
         user = request.user
-        queryset = queryset.annotate_user_roles(user)
+        # The items listed, before keeping the highest ones
+        listed = queryset
 
         # Among the results, we may have items that are ancestors/descendants
-        # of each other. In this case we want to keep only the highest ancestors.
-        root_paths = utils.filter_root_paths(
-            queryset.order_by("path").values_list("path", flat=True),
-            skip_sorting=True,
+        # of each other. In this case we want to keep only the highest ancestors:
+        # those with no strict ancestor among the results. The database finds them
+        # on the primary key, from the ids in each path (see IdInPath): reading their
+        # paths first to send them back in the query made a query of its own and
+        # a statement growing with the number of accesses, with a path lookup on the
+        # GiST index (see docs/scaling.md).
+        # The ancestor test on the paths (path__ancestors) is redundant with IdInPath
+        # but much cheaper: when Postgres compares the results with each other
+        # instead of looking their ancestors up, it rules out most pairs before
+        # splitting their paths.
+        highest = listed.exclude(
+            db.Exists(
+                listed.filter(
+                    models.IdInPath(db.F("id"), db.OuterRef("path")),
+                    path__ancestors=db.OuterRef("path"),
+                ).exclude(id=db.OuterRef("id"))
+            )
         )
-        queryset = queryset.filter(path__in=root_paths)
+        # DISTINCT keeps the highest items in a subquery planned on its own: merged
+        # into the query sorting and paginating them, Postgres may prefer reading
+        # every item in the sort order to stop at the end of the page.
+        queryset = queryset.filter(id__in=highest.order_by().values("id").distinct())
+        queryset = queryset.annotate_user_roles(user)
 
         # Hide restricted roots the user already reaches through a live
         # restriction, so the folder shows up in a single location.
@@ -890,18 +908,17 @@ class ItemViewSet(
         # the container holding the restriction, in which case the target must
         # remain visible here.
         if user.is_authenticated:
-            # Check the restriction item's path directly against the visible root
-            # subtrees, instead of IdInSubtrees.  IdInSubtrees inside a correlated
-            # subquery becomes a Postgres InitPlan that materialises every item ID
-            # from every visible subtree as a giant ARRAY, then checks each
-            # restriction row with `id = ANY($array)`.  On large accounts this
-            # ARRAY can hold hundreds of thousands of UUIDs and dominate response
-            # time.  path__in_subtree translates to a btree range check
-            # (path >= X AND path < X-) directly on the restriction row's own path
-            # column — O(roots), no array, no InitPlan.
-            restriction_in_roots = db.Q(pk__in=[])
-            for p in root_paths:
-                restriction_in_roots |= db.Q(path__in_subtree=p)
+            # The restriction sits within a root subtree when one of the listed items
+            # is among its ancestors, looked up on the primary key from the ids in
+            # the restriction's path (see IdInPath, and the ancestor test on the paths
+            # above): the highest ancestor of that item is a root, and an ancestor of the
+            # restriction too.
+            restriction_in_roots = db.Exists(
+                listed.filter(
+                    models.IdInPath(db.F("id"), db.OuterRef("path")),
+                    path__ancestors=db.OuterRef("path"),
+                )
+            )
 
             reachable_restrictions = (
                 models.Item.objects.filter(
